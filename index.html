@@ -117,7 +117,7 @@ const PID=c=>'sentinelmesh-'+c.toLowerCase();
 const STAT={init:'Registrando código...',wait:'Aguardando pareamento...',conn:'Conectando P2P...',ok:'Celular Conectado!',fail:'Falha na conexão P2P',cont:'Modo Contingência ativo'};
 const grab=(vd,label,ir,maxW=800,q=.85)=>{if(!vd||!vd.videoWidth)return null;const s=Math.min(1,maxW/vd.videoWidth),o=document.createElement('canvas');o.width=Math.round(vd.videoWidth*s);o.height=Math.round(vd.videoHeight*s);const g=o.getContext('2d');if(ir)g.filter=IRF;g.drawImage(vd,0,0,o.width,o.height);g.filter='none';const f=Math.max(11,o.width/42);g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,o.height-f*2,o.width,f*2);g.fillStyle='#fff';g.font=f+'px monospace';g.fillText('REC · '+label+' · '+new Date().toLocaleString('pt-BR'),f/2,o.height-f*.6);return o.toDataURL('image/jpeg',q)};
 function QR({text}){const r=useRef();useEffect(()=>{if(!r.current)return;r.current.innerHTML='';if(typeof QRCode!=='undefined')new QRCode(r.current,{text,width:150,height:150,colorDark:'#0b1530',colorLight:'#ffffff'})},[text]);return html`<div ref=${r} className="p-2 bg-white rounded-xl inline-block min-w-[166px] min-h-[166px]"/>`}
-function MobileCam({mob,ir,vref,simRef,ai}){
+function MobileCam({mob,ir,vref,simRef,ai,name}){
   const {stream,frame,mode,status,rtt}=mob,sim=!stream&&!frame&&mode==='cont';
   useEffect(()=>{if(vref.current)vref.current.srcObject=stream||null},[stream,sim,frame]);
   if(sim)return html`<${LiveCam} capRef=${simRef} facing="user" ir=${ir} label="Câmera Móvel (simulada)" onStatus=${()=>{}} forceDemo=${true}/>`;
@@ -126,16 +126,16 @@ function MobileCam({mob,ir,vref,simRef,ai}){
     ${ai&&html`<${AIOverlay} vref=${vref} on=${ai.on&&!!stream} armed=${ai.armed} mor=${ai.mor} onHits=${ai.onHits}/>`}
     <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
     ${!stream&&!frame&&html`<div className="absolute inset-0 grid place-items-center text-xs text-violet-200 bg-black/70 text-center p-4 animate-pulse">${STAT[status]}</div>`}
-    <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="font-bold"><span className="text-red-500 animate-pulse">● ${stream?'TRANSMISSÃO P2P AO VIVO':'CONTINGÊNCIA · FRAMES'}</span></div><div>Câmera Móvel (Celular Conectado)</div><div className="opacity-80">${rtt!=null?'Latência '+rtt+' ms':'Latência --'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
+    <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="font-bold"><span className="text-red-500 animate-pulse">● ${stream?'TRANSMISSÃO P2P AO VIVO':'CONTINGÊNCIA · FRAMES'}</span></div><div>${name||'Câmera Móvel (Celular Conectado)'}</div><div className="opacity-80">${rtt!=null?'Latência '+rtt+' ms':'Latência --'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
     <${AIBadge} on=${!!(ai&&ai.on&&stream)} fam=${!!(ai&&ai.mor&&ai.mor.length)}/></div>`;
 }
 function PhoneCam({code0,onExit}){
-  const [code,setCode]=useState(code0.toUpperCase()),[facing,setFacing]=useState('environment'),[st,setSt]=useState('idle'),[msg,setMsg]=useState(''),[cont,setCont]=useState(false),[last,setLast]=useState('');
+  const [code,setCode]=useState(code0.toUpperCase()),[facing,setFacing]=useState('environment'),[st,setSt]=useState('idle'),[msg,setMsg]=useState(''),[cont,setCont]=useState(false),[last,setLast]=useState(''),[nome,setNome]=useState('');
   const vr=useRef(),R=useRef({});
   const stop=()=>{const r=R.current;clearInterval(r.fi);if(r.stream)r.stream.getTracks().forEach(t=>t.stop());if(r.peer){try{r.peer.destroy()}catch(e){}}if(r.bc)r.bc.close();R.current={}};
   useEffect(()=>()=>stop(),[]);
   const reply=m=>{const r=R.current;if(r.dc&&r.dc.open)r.dc.send(m);if(r.bc)r.bc.postMessage(m)};
-  const shot=t=>{const s=grab(vr.current,'Câmera Móvel (celular)',false,800,.7);if(!s){setLast('Vídeo ainda não está pronto');return}reply({t,src:s});setLast(t==='alert'?'🚨 Alerta enviado às '+new Date().toLocaleTimeString('pt-BR'):'📸 Foto enviada às '+new Date().toLocaleTimeString('pt-BR'))};
+  const shot=t=>{const s=grab(vr.current,nome.trim()||'Câmera Móvel (celular)',false,800,.7);if(!s){setLast('Vídeo ainda não está pronto');return}reply({t,src:s});setLast(t==='alert'?'🚨 Alerta enviado às '+new Date().toLocaleTimeString('pt-BR'):'📸 Foto enviada às '+new Date().toLocaleTimeString('pt-BR'))};
   const onMsg=m=>{if(!m)return;if(m.t==='ping')reply({t:'pong',ts:m.ts});if(m.t==='snap')shot('photo')};
   const start=async(f)=>{
     stop();setSt('cam');setMsg('');
@@ -146,7 +146,7 @@ function PhoneCam({code0,onExit}){
     setSt('conn');const id=PID(code.trim()),p=new Peer();R.current.peer=p;
     const to=setTimeout(()=>{if(R.current.peer===p&&!R.current.ok){setSt('fail');setMsg('Sem resposta da Central ou sinalização bloqueada. Tente o modo contingência.')}},10000);
     p.on('error',e=>{clearTimeout(to);setSt('fail');setMsg('Erro P2P ('+e.type+'). Confira o código e a rede.')});
-    p.on('open',()=>{p.call(id,stream);const c=p.connect(id,{reliable:true});R.current.dc=c;c.on('open',()=>{R.current.ok=true;clearTimeout(to);setSt('ok');setMsg('')});c.on('data',onMsg);c.on('close',()=>{setSt('fail');setMsg('A Central desconectou.')})});
+    p.on('open',()=>{const meta={name:nome.trim().slice(0,24)};p.call(id,stream,{metadata:meta});const c=p.connect(id,{reliable:true,metadata:meta});R.current.dc=c;c.on('open',()=>{R.current.ok=true;clearTimeout(to);setSt('ok');setMsg('')});c.on('data',onMsg);c.on('close',()=>{setSt('fail');setMsg('A Central desconectou.')})});
   };
   const live=st==='ok'||st==='conn'||st==='cam';
   const SS={idle:'Pronto para conectar',cam:'Abrindo câmera...',conn:'Conectando P2P...',ok:'Conectado e transmitindo!',fail:'Falha na conexão'};
@@ -154,7 +154,7 @@ function PhoneCam({code0,onExit}){
     <div className="flex items-center justify-between"><div><div className="font-bold text-lg">SentinelMesh · Câmera</div><div className="text-xs text-slate-400">Dispositivo câmera (celular)</div></div><button onClick=${()=>{stop();onExit()}} className="text-xs text-slate-400 underline">Voltar à Central</button></div>
     <div className="relative aspect-video rounded-2xl overflow-hidden border-2 border-cyan-400 bg-black"><video ref=${vr} playsInline muted autoPlay className="w-full h-full object-cover"/>${!live&&html`<div className="absolute inset-0 grid place-items-center text-sm text-slate-400">Câmera desligada</div>`}${st==='ok'&&html`<div className="absolute top-2 left-2 text-[11px] font-mono text-red-500 animate-pulse">● TRANSMITINDO</div>`}</div>
     <div className=${'rounded-xl border px-3 py-2 text-sm '+(st==='ok'?'border-emerald-500 text-emerald-300':st==='fail'?'border-red-500 text-red-300':'border-slate-600 text-slate-300')}>${SS[st]}${msg?' · '+msg:''}</div>
-    ${!live||st==='fail'?html`<div className="space-y-3"><input value=${code} onChange=${e=>setCode(e.target.value.toUpperCase())} placeholder="TCC-0000" className="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 text-2xl tracking-widest text-center outline-none"/><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked=${cont} onChange=${e=>setCont(e.target.checked)}/>⚡ Modo contingência (BroadcastChannel, mesmo navegador)</label><button onClick=${()=>start(facing)} className="w-full py-4 rounded-2xl bg-emerald-500 text-slate-900 font-bold text-lg">Conectar e transmitir</button></div>`:html`<div className="space-y-3"><button onClick=${()=>shot('alert')} className="w-full py-7 rounded-2xl bg-red-600 font-bold text-lg ring">🚨 SIMULAR INTRUSÃO / ENVIAR ALERTA</button><button onClick=${()=>shot('photo')} className="w-full py-4 rounded-2xl bg-slate-700 font-bold">📸 ENVIAR FOTO</button><div className="grid grid-cols-2 gap-2"><button onClick=${()=>{const f=facing==='user'?'environment':'user';setFacing(f);start(f)}} className="py-2.5 rounded-xl border border-slate-600 text-sm">Trocar câmera</button><button onClick=${()=>{stop();setSt('idle')}} className="py-2.5 rounded-xl border border-slate-600 text-sm">Encerrar</button></div>${last&&html`<div className="text-center text-sm text-emerald-300">${last}</div>`}</div>`}
+    ${!live||st==='fail'?html`<div className="space-y-3"><input value=${nome} onChange=${e=>setNome(e.target.value)} maxLength="24" placeholder="Nome desta câmera (ex.: Garagem)" className="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 text-base outline-none"/><input value=${code} onChange=${e=>setCode(e.target.value.toUpperCase())} placeholder="TCC-0000" className="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 text-2xl tracking-widest text-center outline-none"/><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked=${cont} onChange=${e=>setCont(e.target.checked)}/>⚡ Modo contingência (BroadcastChannel, mesmo navegador)</label><button onClick=${()=>start(facing)} className="w-full py-4 rounded-2xl bg-emerald-500 text-slate-900 font-bold text-lg">Conectar e transmitir</button></div>`:html`<div className="space-y-3"><button onClick=${()=>shot('alert')} className="w-full py-7 rounded-2xl bg-red-600 font-bold text-lg ring">🚨 SIMULAR INTRUSÃO / ENVIAR ALERTA</button><button onClick=${()=>shot('photo')} className="w-full py-4 rounded-2xl bg-slate-700 font-bold">📸 ENVIAR FOTO</button><div className="grid grid-cols-2 gap-2"><button onClick=${()=>{const f=facing==='user'?'environment':'user';setFacing(f);start(f)}} className="py-2.5 rounded-xl border border-slate-600 text-sm">Trocar câmera</button><button onClick=${()=>{stop();setSt('idle')}} className="py-2.5 rounded-xl border border-slate-600 text-sm">Encerrar</button></div>${last&&html`<div className="text-center text-sm text-emerald-300">${last}</div>`}</div>`}
   </div>`;
 }
 function Root(){
@@ -325,8 +325,8 @@ function Cam({cam,det,ir,big,onClick,extra}){
 function App({goCam}){
   const [mode,setMode]=useState('total'),[co,setCo]=useState(false),[count,setCount]=useState(null),[alarm,setAlarm]=useState(false),[comm,setComm]=useState(false);
   const [nb,setNb]=useState(NB0),[chat,setChat]=useState([]),[tab,setTab]=useState('ctrl'),[ev,setEv]=useState(SEED),[hid,setHid]=useState([]);
-  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState(''),[aiOn,setAiOn]=useState(true),[mor,setMor]=useState(loadMor),[famOn,setFamOn]=useState(true),[enr,setEnr]=useState(false);
-  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm,co};const AIR=useRef({}),ais=useAIS(),fst=useSt('face');
+  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState(''),[aiOn,setAiOn]=useState(true),[mor,setMor]=useState(loadMor),[famOn,setFamOn]=useState(true),[enr,setEnr]=useState(false),[phones,setPhones]=useState([]);
+  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm,co};const AIR=useRef({}),ais=useAIS(),fst=useSt('face'),dcs=useRef({}),calls=useRef({}),vrefs=useRef({}),alive=useRef(new Set()),phRef=useRef([]);phRef.current=phones;
   const later=(f,ms)=>T.current.push(setTimeout(f,ms));
   const log=(x,k,img)=>setEv(e=>[{id:Math.random(),t:now(),x,k,img},...e]);
   const hlog=x=>setHid(h=>[{id:Math.random(),t:now(),x},...h]);
@@ -395,15 +395,42 @@ function App({goCam}){
   const upd=p=>setMob(m=>m?{...m,...p}:m);
   const addEv=(src,cam,al)=>{setFlash(n=>n+1);const d=new Date();setEvid(e=>[{id:Math.random(),src,cam,d:d.toLocaleDateString('pt-BR'),t:d.toLocaleTimeString('pt-BR'),al},...e])};
   const fireAlert=(src,cam)=>{addEv(src,cam,true);setAlarm(true);setCount(null);log('ALERTA CRÍTICO enviado remotamente: '+cam+'. Foto anexada','crit',src);toast('ALERTA CRÍTICO recebido do celular','crit');later(()=>{activate('Alerta remoto do celular');setNbPhoto({src,cam,t:now()})},900)};
-  const onCmd=m=>{
+  const phName=pid=>{const x=phRef.current.find(p=>p.pid===pid);return x?x.name:'Câmera Móvel (celular)'};
+  const updPh=(pid,o)=>setPhones(a=>a.map(x=>x.pid===pid?{...x,...o}:x));
+  const vrefOf=pid=>vrefs.current[pid]||(vrefs.current[pid]={current:null});
+  const onCmd=(m,pid)=>{
     if(!m||!m.t)return;
-    if(m.t==='pong'){upd({rtt:Date.now()-m.ts});return}
+    if(m.t==='pong'){if(pid)updPh(pid,{rtt:Date.now()-m.ts});else upd({rtt:Date.now()-m.ts});return}
     if(m.t==='frame'){upd({frame:m.src,status:'ok'});return}
-    if(m.t==='photo'){addEv(m.src,'Câmera Móvel (celular)',false);log('Foto remota recebida do celular','ai',m.src);toast('Foto do celular salva em Evidências','ok');return}
-    if(m.t==='alert'){const s=grab(mvRef.current,'Câmera Móvel (celular)',ir)||m.src;if(s)fireAlert(s,'Câmera Móvel (celular)')}
+    const nm=pid?phName(pid):'Câmera Móvel (celular)';
+    if(m.t==='photo'){addEv(m.src,nm,false);log('Foto remota recebida: '+nm,'ai',m.src);toast('Foto de '+nm+' salva em Evidências','ok');return}
+    if(m.t==='alert'){const v=pid?vrefs.current[pid]&&vrefs.current[pid].current:mvRef.current;const s=grab(v,nm,ir)||m.src;if(s)fireAlert(s,nm)}
   };
   H.current.cmd=onCmd;
-  const stopMob=()=>{clearInterval(pingRef.current);if(peerRef.current){try{peerRef.current.destroy()}catch(e){}peerRef.current=null}if(bcRef.current){bcRef.current.close();bcRef.current=null}dcRef.current=null;setMob(null);setPm(null)};
+  const addPhone=(pid,meta,stream)=>{
+    if(alive.current.has(pid)){updPh(pid,{stream});return}
+    alive.current.add(pid);
+    const used=phRef.current.map(p=>p.name),base=((meta&&meta.name)||'').trim().slice(0,24);let name;
+    if(!base){let n=1;while(used.includes('Celular '+n))n++;name='Celular '+n}else{name=base;let i=2;while(used.includes(name))name=base+' '+(i++)}
+    phRef.current=[...phRef.current,{pid,name}];
+    setPhones(a=>[...a,{pid,name,stream,rtt:null}]);upd({status:'ok'});
+    log(name+' conectado como câmera móvel (P2P)','ok');toast(name+' conectado!','ok');setPm(x=>x==='pair'?null:x);setTab('cam');
+  };
+  const dropPhone=(pid,why)=>{
+    const c=calls.current[pid],d=dcs.current[pid];delete calls.current[pid];delete dcs.current[pid];delete AIR.current['mob:'+pid];
+    try{c&&c.close()}catch(e){}try{d&&d.close()}catch(e){}
+    if(!alive.current.has(pid))return;
+    alive.current.delete(pid);const nm=phName(pid);delete vrefs.current[pid];
+    phRef.current=phRef.current.filter(p=>p.pid!==pid);
+    setPhones(a=>a.filter(p=>p.pid!==pid));if(!alive.current.size)upd({status:'wait'});
+    log(nm+' '+why,'warn');toast(nm+' '+why,'warn');
+  };
+  const stopMob=()=>{
+    clearInterval(pingRef.current);
+    Object.values(calls.current).forEach(c=>{try{c.close()}catch(e){}});Object.values(dcs.current).forEach(c=>{try{c.close()}catch(e){}});
+    calls.current={};dcs.current={};vrefs.current={};alive.current.clear();phRef.current=[];setPhones([]);
+    if(peerRef.current){try{peerRef.current.destroy()}catch(e){}peerRef.current=null}if(bcRef.current){bcRef.current.close();bcRef.current=null}setMob(null);setPm(null);
+  };
   const startCentral=()=>{
     stopMob();const code='TCC-'+(1000+Math.floor(Math.random()*9000));
     setMob({code,status:'init',mode:'p2p',stream:null,frame:null,rtt:null,msg:''});setPm('pair');
@@ -411,10 +438,10 @@ function App({goCam}){
     let ok=false;const p=new Peer(PID(code));peerRef.current=p;
     const to=setTimeout(()=>{if(!ok)upd({status:'fail',msg:'Servidor de sinalização inacessível (firewall ou política da página). Use o Modo Contingência.'})},8000);
     p.on('open',()=>{ok=true;clearTimeout(to);upd({status:'wait'})});
-    p.on('error',e=>{ok=true;clearTimeout(to);upd({status:'fail',msg:'Erro P2P ('+e.type+'). Use o Modo Contingência.'})});
-    p.on('call',call=>{upd({status:'conn'});call.answer();call.on('stream',s=>{upd({status:'ok',stream:s,mode:'p2p'});log('Celular conectado como câmera móvel (P2P)','ok');toast('Celular Conectado!','ok');setPm(x=>x==='pair'?null:x);setTab('cam')});call.on('close',()=>{upd({status:'wait',stream:null});toast('Celular desconectado','warn')})});
-    p.on('connection',c=>{dcRef.current=c;c.on('data',m=>H.current.cmd(m));c.on('close',()=>{dcRef.current=null})});
-    pingRef.current=setInterval(()=>{const c=dcRef.current;if(c&&c.open)c.send({t:'ping',ts:Date.now()})},2000);
+    p.on('error',e=>{ok=true;clearTimeout(to);if(e.type==='peer-unavailable')return;upd({status:'fail',msg:'Erro P2P ('+e.type+'). Use o Modo Contingência.'})});
+    p.on('call',call=>{const pid=call.peer;calls.current[pid]=call;call.answer();call.on('stream',st=>addPhone(pid,call.metadata,st));call.on('close',()=>dropPhone(pid,'desconectou'));call.on('error',()=>dropPhone(pid,'perdeu a conexão'))});
+    p.on('connection',c=>{const pid=c.peer;dcs.current[pid]=c;c.on('data',m=>H.current.cmd(m,pid));c.on('close',()=>dropPhone(pid,'desconectou'))});
+    pingRef.current=setInterval(()=>{Object.values(dcs.current).forEach(c=>{if(c&&c.open)c.send({t:'ping',ts:Date.now()})})},2000);
   };
   const startCont=()=>{
     const code='TCC-'+(1000+Math.floor(Math.random()*9000));
@@ -423,16 +450,21 @@ function App({goCam}){
     setPm(null);setTab('cam');log('Modo Contingência ativado (BroadcastChannel + simulação)','warn');toast('Modo Contingência ativo','warn');
   };
   const simCmd=t=>{const r=simRef.current&&simRef.current();if(r)onCmd({t,src:r.src});else toast('Feed simulado ainda iniciando','warn')};
-  const remoteSnap=()=>{
-    const c=dcRef.current;
-    if(c&&c.open){c.send({t:'snap'});toast('Comando enviado ao celular','ok');return}
+  const remoteSnap=pid=>{
+    if(pid){
+      const c=dcs.current[pid],nm=phName(pid);
+      if(c&&c.open){c.send({t:'snap'});toast('Comando de foto enviado a '+nm,'ok');return}
+      const s=grab(vrefs.current[pid]&&vrefs.current[pid].current,nm,ir);
+      if(s){addEv(s,nm,false);log('Foto remota capturada da transmissão: '+nm,'ai',s);toast('Foto remota salva em Evidências','ok')}else toast('Vídeo de '+nm+' ainda não está pronto','warn');
+      return;
+    }
     if(bcRef.current&&mob&&mob.frame){bcRef.current.postMessage({t:'snap'});toast('Comando enviado ao celular (contingência)','ok');return}
     const s=grab(mvRef.current,'Câmera Móvel (celular)',ir);
     if(s){addEv(s,'Câmera Móvel (celular)',false);log('Foto remota capturada da transmissão','ai',s);toast('Foto remota salva em Evidências','ok');return}
     const r=simRef.current&&simRef.current();
     if(r){addEv(r.src,r.label,false);log('Foto remota capturada (simulação)','ai',r.src);toast('Foto remota salva em Evidências','ok')}else toast('Nenhuma imagem disponível ainda','warn');
   };
-  const mobAlert=()=>{if(!mob){setPm('choose');setTab('cam')}else if(mob.stream||mob.frame)onCmd({t:'alert',src:mob.frame});else simCmd('alert')};
+  const mobAlert=()=>{if(phones.length)onCmd({t:'alert'},phones[0].pid);else if(!mob){setPm('choose');setTab('cam')}else if(mob.stream||mob.frame)onCmd({t:'alert',src:mob.frame});else simCmd('alert')};
   const camLabel='Câmera Real'+(lmode==='demo'?' (demo)':'')+' · '+(facing==='user'?'Frontal':'Traseira');
   const snap=al=>{const r=capRef.current&&capRef.current();if(!r){toast('Câmera ainda iniciando. Tente novamente em instantes','warn');return null}setFlash(n=>n+1);const d=new Date();setEvid(e=>[{id:Math.random(),src:r.src,cam:r.label,d:d.toLocaleDateString('pt-BR'),t:d.toLocaleTimeString('pt-BR'),al},...e]);return r};
   const takePhoto=()=>{const r=snap(false);if(!r)return;log('Evidência fotográfica capturada — '+r.label,'ai',r.src);toast('Evidência salva em "Evidências Capturadas"','ok')};
@@ -517,12 +549,12 @@ function App({goCam}){
         <button onClick=${()=>{setPm(null);goCam()}} className="w-full text-left rounded-2xl border border-cyan-500/60 p-3 hover:bg-cyan-500/10"><div className="font-semibold">📱 Modo 2: Dispositivo Câmera (Celular)</div><div className="text-xs text-slate-400">Digite o código (ou abra o link do QR) e transmita.</div></button>
         <button onClick=${startCont} className="w-full rounded-xl border border-amber-500/60 text-amber-200 text-sm py-2">⚡ Modo Contingência (sem rede P2P)</button>
         <button onClick=${()=>setPm(null)} className="w-full text-xs text-slate-400 underline">Fechar</button></div>`:html`<div className="space-y-3 text-center"><h3 className="font-bold text-lg">Central de Monitoramento</h3>
-        <div className=${'inline-block px-3 py-1 rounded-full border text-sm '+(mob.status==='ok'?'border-emerald-400 text-emerald-300':mob.status==='fail'?'border-red-400 text-red-300':'border-amber-400 text-amber-300 animate-pulse')}>${STAT[mob.status]}</div>
+        <div className=${'inline-block px-3 py-1 rounded-full border text-sm '+(mob.status==='ok'?'border-emerald-400 text-emerald-300':mob.status==='fail'?'border-red-400 text-red-300':'border-amber-400 text-amber-300 animate-pulse')}>${phones.length?phones.length+' celular'+(phones.length>1?'es conectados':' conectado')+' · pode conectar mais':STAT[mob.status]}</div>
         <div className="text-4xl font-bold tracking-widest text-emerald-300">${mob.code}</div>
         <div><${QR} text=${base+'#cam-'+mob.code}/></div>
         <div className="text-[11px] text-slate-400 break-all">${base+'#cam-'+mob.code}</div>
         <input value=${base} onChange=${e=>setBase(e.target.value)} className="w-full bg-slate-800 border border-slate-600 rounded-lg px-2 py-1.5 text-[11px]" title="URL base do app (altere se hospedar em outro endereço)"/>
-        <p className="text-xs text-slate-400">No celular, escaneie o QR (ou abra o link) e toque em "Conectar e transmitir". Ou use Modo 2 e digite o código.</p>
+        <p className="text-xs text-slate-400">No celular, escaneie o QR (ou abra o link) e toque em "Conectar e transmitir". Ou use Modo 2 e digite o código. <b className="text-slate-200">Para várias câmeras, escaneie o mesmo QR em cada celular.</b></p>${phones.length>0&&html`<div className="text-[11px] text-emerald-300">Conectados: ${phones.map(x=>x.name).join(', ')}</div>`}
         ${mob.msg&&html`<div className="text-xs text-amber-200 border border-amber-500/50 rounded-lg p-2">${mob.msg}</div>`}
         <div className="grid grid-cols-2 gap-2"><button onClick=${startCont} className=${'py-2.5 rounded-xl border text-sm '+(mob.status==='fail'?'bg-amber-500/25 border-amber-400 text-amber-100 font-bold':'border-amber-500/50 text-amber-200')}>⚡ Modo Contingência</button><button onClick=${()=>setPm(null)} className="py-2.5 rounded-xl border border-slate-600 text-sm">Fechar</button></div></div>`}
     </div></div></div>`}
@@ -587,11 +619,18 @@ function App({goCam}){
           <${LiveCam} capRef=${capRef} facing=${facing} ir=${lir} label=${camLabel} onStatus=${setLmode} ai=${{on:aiOn,armed,mor:famOn?mor:null,onHits:(d,vd)=>aiHit('live',camLabel,d,vd,lir)}}/>
           <div className="grid grid-cols-[1fr_auto_auto] gap-2 items-center"><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><button onClick=${()=>setLir(!lir)} className=${'px-2.5 py-1.5 rounded-lg border text-[11px] '+(lir?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>Visão Noturna</button><button onClick=${()=>setLive(false)} className="px-2.5 py-1.5 rounded-lg border border-slate-600 text-[11px] text-slate-300">Encerrar</button></div>
           <div className="grid grid-cols-2 gap-2"><button onClick=${takePhoto} className="py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Capturar Evidência</button><button onClick=${alertLive} className="py-2.5 rounded-xl bg-red-600 font-bold text-xs">🚨 Disparar Alerta com Esta Imagem</button></div></div>`}
-        ${!mob?html`<button onClick=${()=>setPm('choose')} className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-500/25 to-indigo-500/25 border border-violet-400 text-violet-100 font-bold text-sm">📱 Conectar Celular como Câmera</button>`:html`<div className="space-y-2 rounded-2xl border border-violet-500/40 p-2 bg-violet-500/5">
-          <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef} ai=${{on:aiOn,armed,mor:famOn?mor:null,onHits:(d,vd)=>aiHit('mob','Câmera Móvel (celular)',d,vd,ir)}}/>
-          <div className="flex justify-between items-center text-[11px] text-slate-300"><span className=${mob.status==='ok'?'text-emerald-300':mob.status==='fail'?'text-red-300':'text-amber-300'}>${STAT[mob.status]}${mob.rtt!=null?' · '+mob.rtt+' ms':''}</span><span className="flex gap-3"><button onClick=${()=>setPm('pair')} className="underline">Pareamento / QR</button><button onClick=${stopMob} className="text-red-400">Encerrar</button></span></div>
-          <button onClick=${remoteSnap} className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Tirar Foto Remota</button>
-          ${mob.mode==='cont'&&!mob.stream&&!mob.frame&&html`<div className="grid grid-cols-2 gap-2"><button onClick=${()=>simCmd('photo')} className="py-2 rounded-xl border border-amber-500/60 text-amber-200 text-[11px]">📱 Simular: celular envia foto</button><button onClick=${()=>simCmd('alert')} className="py-2 rounded-xl border border-red-500/60 text-red-300 text-[11px]">📱 Simular: 🚨 alerta do celular</button></div>`}</div>`}
+        ${!mob&&!phones.length?html`<button onClick=${()=>setPm('choose')} className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-500/25 to-indigo-500/25 border border-violet-400 text-violet-100 font-bold text-sm">📱 Conectar Celular como Câmera</button>`:html`<div className="space-y-2 rounded-2xl border border-violet-500/40 p-2 bg-violet-500/5">
+          <div className="flex justify-between items-center gap-2 text-[11px] text-slate-300"><span className=${phones.length||mob.status==='ok'?'text-emerald-300':mob.status==='fail'?'text-red-300':'text-amber-300'}>${phones.length?'📱 '+phones.length+' celular'+(phones.length>1?'es conectados':' conectado'):STAT[mob.status]}</span><span className="flex gap-3">${mob&&mob.mode==='p2p'&&html`<button onClick=${()=>setPm('pair')} className="underline text-violet-200">+ Conectar ${phones.length?'outro celular':'celular'}</button>`}<button onClick=${stopMob} className="text-red-400">Encerrar${phones.length>1?' todos':''}</button></span></div>
+          ${phones.map(ph=>html`<div key=${ph.pid} className="space-y-1.5">
+            <${MobileCam} mob=${{stream:ph.stream,frame:null,mode:'p2p',status:'ok',rtt:ph.rtt}} name=${ph.name} ir=${ir} vref=${vrefOf(ph.pid)} simRef=${simRef} ai=${{on:aiOn,armed,mor:famOn?mor:null,onHits:(d,vd)=>aiHit('mob:'+ph.pid,ph.name,d,vd,ir)}}/>
+            <div className="flex items-center justify-between gap-2 text-[11px]"><span className="text-slate-300 truncate">📱 ${ph.name}${ph.rtt!=null?' · '+ph.rtt+' ms':''}</span><span className="flex gap-2 shrink-0"><button onClick=${()=>remoteSnap(ph.pid)} className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-900 font-bold">📸 Foto</button><button onClick=${()=>dropPhone(ph.pid,'desconectado pela central')} className="px-2.5 py-1 rounded-lg border border-slate-600 text-red-300">Desconectar</button></span></div>
+          </div>`)}
+          ${mob&&(!phones.length||mob.mode==='cont')&&html`<div className="space-y-2">
+            <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef} ai=${{on:aiOn,armed,mor:famOn?mor:null,onHits:(d,vd)=>aiHit('mob','Câmera Móvel (celular)',d,vd,ir)}}/>
+            ${mob.mode==='cont'&&html`<button onClick=${()=>remoteSnap()} className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Tirar Foto Remota</button>`}
+            ${mob.mode==='cont'&&!mob.stream&&!mob.frame&&html`<div className="grid grid-cols-2 gap-2"><button onClick=${()=>simCmd('photo')} className="py-2 rounded-xl border border-amber-500/60 text-amber-200 text-[11px]">📱 Simular: celular envia foto</button><button onClick=${()=>simCmd('alert')} className="py-2 rounded-xl border border-red-500/60 text-red-300 text-[11px]">📱 Simular: 🚨 alerta do celular</button></div>`}
+          </div>`}
+        </div>`}
         ${cams.map(c=>html`<div key=${c.id}><${Cam} cam=${c} det=${det[c.id]} ir=${ir} onClick=${()=>setFocus(c.id)} extra=${c.id==='portao'&&comm&&html`<div className="absolute bottom-1.5 right-2 text-[9px] bg-violet-500/40 text-violet-100 border border-violet-300 rounded px-1.5 py-0.5">Acesso comunitário liberado</div>`}/><div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1"><span>${c.proto} · IA: ${AIL[c.ai]}</span><span className="flex gap-3"><button onClick=${()=>toggleCam(c)} className="text-amber-300">${c.off?'Ativar':'Desativar'}</button><button onClick=${()=>removeCam(c)} className="text-red-400">Remover</button></span></div></div>`)}
         ${cams.length===0&&html`<div className="text-center text-xs text-slate-500 py-8">Nenhuma câmera cadastrada.</div>`}
       </div>
