@@ -48,7 +48,8 @@ reset:'<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M2
 act:'<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
 door:'<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.56v16.16a1 1 0 0 1-1.24.97L5 20V5.56a2 2 0 0 1 1.52-1.94l4-1A2 2 0 0 1 13 4.56Z"/>',
 clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
-home:'<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>'
+home:'<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+face:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>'
 };
 const Icon=({n,s=20,c=''})=>html`<svg width=${s} height=${s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className=${c} dangerouslySetInnerHTML=${{__html:I[n]}}/>`;
 
@@ -122,11 +123,11 @@ function MobileCam({mob,ir,vref,simRef,ai}){
   if(sim)return html`<${LiveCam} capRef=${simRef} facing="user" ir=${ir} label="Câmera Móvel (simulada)" onStatus=${()=>{}} forceDemo=${true}/>`;
   return html`<div className="relative aspect-video rounded-xl overflow-hidden border-2 border-violet-400 bg-black font-mono text-white text-[9px] select-none">
     <div className=${'absolute inset-0 '+(ir?'ir':'day')}>${frame&&!stream?html`<img src=${frame} className="w-full h-full object-cover"/>`:html`<video ref=${vref} playsInline muted autoPlay className="w-full h-full object-cover"/>`}</div>
-    ${ai&&html`<${AIOverlay} vref=${vref} on=${ai.on&&!!stream} armed=${ai.armed} onHits=${ai.onHits}/>`}
+    ${ai&&html`<${AIOverlay} vref=${vref} on=${ai.on&&!!stream} armed=${ai.armed} mor=${ai.mor} onHits=${ai.onHits}/>`}
     <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
     ${!stream&&!frame&&html`<div className="absolute inset-0 grid place-items-center text-xs text-violet-200 bg-black/70 text-center p-4 animate-pulse">${STAT[status]}</div>`}
     <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="font-bold"><span className="text-red-500 animate-pulse">● ${stream?'TRANSMISSÃO P2P AO VIVO':'CONTINGÊNCIA · FRAMES'}</span></div><div>Câmera Móvel (Celular Conectado)</div><div className="opacity-80">${rtt!=null?'Latência '+rtt+' ms':'Latência --'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
-    <${AIBadge} on=${!!(ai&&ai.on&&stream)}/></div>`;
+    <${AIBadge} on=${!!(ai&&ai.on&&stream)} fam=${!!(ai&&ai.mor&&ai.mor.length)}/></div>`;
 }
 function PhoneCam({code0,onExit}){
   const [code,setCode]=useState(code0.toUpperCase()),[facing,setFacing]=useState('environment'),[st,setSt]=useState('idle'),[msg,setMsg]=useState(''),[cont,setCont]=useState(false),[last,setLast]=useState('');
@@ -161,45 +162,109 @@ function Root(){
   return cm?html`<${PhoneCam} code0=${code0} onExit=${()=>setCm(false)}/>`:html`<${App} goCam=${()=>setCm(true)}/>`;
 }
 const IRF='grayscale(1) sepia(1) hue-rotate(75deg) saturate(3) brightness(1.15) contrast(1.15)';
-/* ===== IA real: TensorFlow.js + COCO-SSD (roda no navegador, sem servidor) ===== */
-const TFJS='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+/* ===== IA real no navegador: COCO-SSD (pessoa/cão/gato) + face-api (reconhecimento facial de moradores) ===== */
+const FACEAPI='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js'; // já inclui o TensorFlow.js 4.22
+const FMODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
 const COCO='https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
 const AIC={person:['Pessoa','human'],dog:['Cão','pet'],cat:['Gato','pet']};
-const AI_CFG={intervalo:400,minPessoa:.6,minPet:.5,framesPessoa:3,framesPet:2,cooldown:20000};
-let AIP=null;const AIS={st:'idle',msg:''},aiSubs=new Set();
-const setAIS=(st,msg='')=>{AIS.st=st;AIS.msg=msg;aiSubs.forEach(f=>f({...AIS}))};
+// distRosto: distância euclidiana máxima entre descritores faciais para considerar "mesma pessoa" (quanto menor, mais rigoroso)
+const AI_CFG={intervalo:400,minPessoa:.6,minPet:.5,framesPessoa:3,framesDesconhecido:5,framesPet:2,cooldown:20000,cooldownMorador:60000,distRosto:.5};
+const ST={ai:{st:'idle',msg:''},face:{st:'idle',msg:''}},stSubs=new Set();
+const setSt=(k,st,msg='')=>{ST[k]={st,msg};stSubs.forEach(f=>f())};
+function useSt(k){const [,f]=useState(0);useEffect(()=>{const g=()=>f(n=>n+1);stSubs.add(g);return()=>{stSubs.delete(g)}},[]);return ST[k]}
+const useAIS=()=>useSt('ai');
 const addScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error('não foi possível baixar '+src.split('/npm/')[1]));document.head.appendChild(e)});
+const errMsg=e=>(e&&e.message)||'erro';
+let TFP=null,AIP=null,FP=null,FFAIL=0;
+const loadTF=()=>TFP||(TFP=(async()=>{if(!window.faceapi)await addScript(FACEAPI);window.tf=faceapi.tf;await tf.ready()})().catch(e=>{TFP=null;throw e}));
 const loadAI=()=>AIP||(AIP=(async()=>{
-  setAIS('load');
-  try{if(!window.tf)await addScript(TFJS);if(!window.cocoSsd)await addScript(COCO);const m=await cocoSsd.load({base:'lite_mobilenet_v2'});setAIS('ok');return m}
-  catch(e){AIP=null;setAIS('fail',(e&&e.message)||'erro ao carregar o modelo');throw e}
+  setSt('ai','load');
+  try{await loadTF();if(!window.cocoSsd)await addScript(COCO);const m=await cocoSsd.load({base:'lite_mobilenet_v2'});setSt('ai','ok');return m}
+  catch(e){AIP=null;setSt('ai','fail',errMsg(e));throw e}
 })());
-function useAIS(){const [s,setS]=useState({...AIS});useEffect(()=>{aiSubs.add(setS);return()=>{aiSubs.delete(setS)}},[]);return s}
-function AIOverlay({vref,on,armed,onHits}){
-  const [dets,setDets]=useState([]),[dim,setDim]=useState([640,360]),cb=useRef(onHits);cb.current=onHits;
+const loadFace=()=>FP||(FP=(async()=>{
+  setSt('face','load');
+  try{await loadTF();const n=faceapi.nets;await Promise.all([n.tinyFaceDetector.loadFromUri(FMODEL),n.faceLandmark68Net.loadFromUri(FMODEL),n.faceRecognitionNet.loadFromUri(FMODEL)]);setSt('face','ok');return true}
+  catch(e){FP=null;FFAIL=Date.now();setSt('face','fail',errMsg(e));throw e}
+})());
+const FOPT=()=>new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.5});
+const faceScan=async(v,mor)=>(await faceapi.detectAllFaces(v,FOPT()).withFaceLandmarks().withFaceDescriptors()).map(f=>{
+  let best=null,bd=9;for(const m of mor)for(const d of m.descs){const x=faceapi.euclideanDistance(f.descriptor,d);if(x<bd){bd=x;best=m}}
+  const b=f.detection.box;return {box:[b.x,b.y,b.width,b.height],name:best&&bd<AI_CFG.distRosto?best.name:null,sim:Math.max(0,Math.round((1-bd)*100))};
+});
+const inBox=([fx,fy,fw,fh],[x,y,w,h])=>{const cx=fx+fw/2,cy=fy+fh/2;return cx>=x&&cx<=x+w&&cy>=y&&cy<=y+h};
+const MKEY='sentinelmesh-moradores';
+const loadMor=()=>{try{const a=JSON.parse(localStorage.getItem(MKEY));return Array.isArray(a)?a:[]}catch(e){return []}};
+const saveMor=a=>{try{localStorage.setItem(MKEY,JSON.stringify(a))}catch(e){}};
+function AIOverlay({vref,on,armed,onHits,mor}){
+  const [res,setRes]=useState({d:[],f:[]}),[dim,setDim]=useState([640,360]),cb=useRef(onHits),mr=useRef(mor);cb.current=onHits;mr.current=mor;
   useEffect(()=>{
-    if(!on){setDets([]);return}
+    if(!on){setRes({d:[],f:[]});return}
     let dead=false,tm;
     const loop=async()=>{
       if(dead)return;
       try{
         const m=await loadAI();if(dead)return;const v=vref.current;
-        if(v&&v.readyState>=2&&v.videoWidth){const r=(await m.detect(v,6,.45)).filter(d=>AIC[d.class]);if(dead)return;setDim([v.videoWidth,v.videoHeight]);setDets(r);cb.current&&cb.current(r,v)}
-      }catch(e){setDets([]);return}
+        if(v&&v.readyState>=2&&v.videoWidth){
+          let d=(await m.detect(v,6,.45)).filter(x=>AIC[x.class]),f=[];const mo=mr.current;
+          if(mo&&mo.length&&d.some(x=>x.class==='person')){
+            if(ST.face.st==='ok'){try{f=await faceScan(v,mo)}catch(e){}}
+            else if(ST.face.st!=='load'&&Date.now()-FFAIL>30000)loadFace().catch(()=>{});
+          }
+          if(dead)return;
+          d=d.map(x=>{if(x.class!=='person')return x;const g=f.find(g=>g.name&&inBox(g.box,x.bbox));return g?{...x,who:g.name,sim:g.sim}:x});
+          setDim([v.videoWidth,v.videoHeight]);setRes({d,f});cb.current&&cb.current(d,v);
+        }
+      }catch(e){if(!dead)setRes({d:[],f:[]});return}
       tm=setTimeout(loop,AI_CFG.intervalo);
     };
     loop();return()=>{dead=true;clearTimeout(tm)};
   },[on]);
-  if(!on||!dets.length)return null;
-  const [W,H]=dim,fs=Math.max(12,W/40);
-  return html`<svg viewBox=${'0 0 '+W+' '+H} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none">${dets.map((d,i)=>{
-    const [x,y,w,h]=d.bbox,[nm,t]=AIC[d.class],pet=t==='pet',c=pet?'#bef264':'#ef4444',l='IA: '+nm+' '+Math.round(d.score*100)+'% · '+(pet?'ignorado':armed?'ALERTA':'registrado'),ly=y>fs*1.5?y-fs*1.4:y+h;
-    return html`<g key=${i}><rect x=${x} y=${y} width=${w} height=${h} fill=${c} fillOpacity=".12" stroke=${c} strokeWidth=${Math.max(2,W/220)} strokeDasharray=${pet?(fs/2)+' '+(fs/3):'none'}/><rect x=${x} y=${ly} width=${l.length*fs*.62+fs*.6} height=${fs*1.4} fill=${c}/><text x=${x+fs*.3} y=${ly+fs*1.05} fontSize=${fs} fontWeight="700" fontFamily="monospace" fill=${pet?'#1a2e05':'#fff'}>${l}</text></g>`})}</svg>`;
+  const {d:dets,f:faces}=res;
+  if(!on||(!dets.length&&!faces.length))return null;
+  const [W,H]=dim,fs=Math.max(12,W/40),sw=Math.max(2,W/220);
+  const box=(k,[x,y,w,h],c,l,dark,dash,below)=>{const ly=below||y<fs*1.5?y+h:y-fs*1.4;return html`<g key=${k}><rect x=${x} y=${y} width=${w} height=${h} fill=${c} fillOpacity=".12" stroke=${c} strokeWidth=${sw} strokeDasharray=${dash?(fs/2)+' '+(fs/3):'none'}/><rect x=${x} y=${ly} width=${l.length*fs*.62+fs*.6} height=${fs*1.4} fill=${c}/><text x=${x+fs*.3} y=${ly+fs*1.05} fontSize=${fs} fontWeight="700" fontFamily="monospace" fill=${dark?'#0b1a10':'#fff'}>${l}</text></g>`};
+  return html`<svg viewBox=${'0 0 '+W+' '+H} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none">
+    ${dets.map((d,i)=>{const [nm,t]=AIC[d.class],sc=Math.round(d.score*100);
+      return t==='pet'?box('d'+i,d.bbox,'#bef264','IA: '+nm+' '+sc+'% · ignorado',true,true):d.who?box('d'+i,d.bbox,'#34d399','IA: Pessoa '+sc+'% · morador',true):box('d'+i,d.bbox,'#ef4444','IA: Pessoa '+sc+'% · '+(armed?'ALERTA':'registrado'),false)})}
+    ${faces.map((f,i)=>box('f'+i,f.box,f.name?'#34d399':'#fb923c',f.name?f.name+' '+f.sim+'%':'Rosto não cadastrado',true,false,true))}
+  </svg>`;
 }
-function AIBadge({on}){
-  const s=useAIS(),ok=on&&s.st==='ok';
-  const t=!on?'IA: sem análise nesta fonte':s.st==='ok'?'IA real (COCO-SSD): analisando':s.st==='fail'?'IA indisponível':'IA: carregando modelo...';
+function AIBadge({on,fam}){
+  const s=useSt('ai'),f=useSt('face'),ok=on&&s.st==='ok';
+  const t=!on?'IA: sem análise nesta fonte':s.st==='ok'?'IA real (COCO-SSD'+(fam&&f.st==='ok'?' + rosto':'')+'): analisando':s.st==='fail'?'IA indisponível':'IA: carregando modelo...';
   return html`<div className=${'absolute bottom-1.5 left-2 flex items-center gap-1 '+(ok?'text-emerald-300':'text-amber-200')}><${Icon} n="eye" s=${11}/>${t}</div>`;
+}
+function Enroll({onSave,onClose,exists}){
+  const v=useRef(),[name,setName]=useState(''),[ok,setOk]=useState(false),[smp,setSmp]=useState([]),[msg,setMsg]=useState('Abrindo câmera...'),[busy,setBusy]=useState(false),fs=useSt('face'),N=5;
+  useEffect(()=>{
+    let st=null,dead=false;loadFace().catch(()=>{});
+    (async()=>{try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});if(dead){st.getTracks().forEach(t=>t.stop());return}v.current.srcObject=st;try{await v.current.play()}catch(e){}setMsg('Olhe para a câmera e capture '+N+' amostras, girando levemente o rosto entre elas.')}catch(e){setMsg('Não foi possível abrir a câmera ('+((e&&e.name)||'erro')+').')}})();
+    return()=>{dead=true;if(st)st.getTracks().forEach(t=>t.stop())};
+  },[]);
+  const cap=async()=>{
+    if(busy||smp.length>=N)return;setBusy(true);
+    try{
+      await loadFace();const vd=v.current;if(!vd||!vd.videoWidth)throw new Error('câmera ainda não está pronta');
+      const r=await faceapi.detectAllFaces(vd,FOPT()).withFaceLandmarks().withFaceDescriptors();
+      if(!r.length)setMsg('Nenhum rosto encontrado. Aproxime-se da câmera e melhore a iluminação.');
+      else if(r.length>1)setMsg('Há mais de um rosto na imagem. Deixe só a pessoa que está sendo cadastrada.');
+      else{setSmp(a=>[...a,Array.from(r[0].descriptor)]);setMsg('Amostra '+(smp.length+1)+' registrada (rosto detectado com '+Math.round(r[0].detection.score*100)+'%).')}
+    }catch(e){setMsg('Falha na captura: '+errMsg(e))}
+    setBusy(false);
+  };
+  const nm=name.trim(),dup=!!nm&&exists(nm),can=!!nm&&!dup&&ok&&smp.length>=3;
+  return html`<div className="fixed inset-0 z-[47] bg-black/80 overflow-y-auto"><div className="min-h-full grid place-items-center p-4"><div className="w-full max-w-md rounded-3xl border border-emerald-500/50 bg-[#0d1731] p-5 space-y-3">
+    <div><h3 className="font-bold text-lg">Cadastrar morador</h3><p className="text-xs text-slate-400">Reconhecimento facial no próprio navegador. Nenhuma foto é salva.</p></div>
+    <div className="relative aspect-video rounded-xl overflow-hidden border-2 border-emerald-400 bg-black"><video ref=${v} playsInline muted autoPlay className="w-full h-full object-cover" style=${{transform:'scaleX(-1)'}}/><div className="absolute top-1.5 right-2 text-[10px] font-mono text-white" style=${{textShadow:'0 0 3px #000'}}>${fs.st==='ok'?'Modelo facial pronto':fs.st==='fail'?'Modelo facial: falha':'Carregando modelo facial...'}</div></div>
+    <div className="text-xs text-slate-300 min-h-[2.5em]">${msg}${fs.st==='fail'?' · Modelo facial: '+fs.msg:''}</div>
+    <div className="flex items-center gap-2"><div className="flex gap-1.5 flex-1">${Array.from({length:N},(_,i)=>html`<span key=${i} className=${'h-2 flex-1 rounded-full '+(i<smp.length?'bg-emerald-400':'bg-slate-700')}/>`)}</div><span className="text-[11px] text-slate-400">${smp.length}/${N}</span></div>
+    <button onClick=${cap} disabled=${busy||smp.length>=N||fs.st!=='ok'} className="w-full py-2.5 rounded-xl bg-slate-700 font-bold text-sm disabled:opacity-40">${busy?'Analisando...':smp.length>=N?'Amostras completas':'📸 Capturar amostra do rosto'}</button>
+    <div className="space-y-1.5"><label className="text-xs text-slate-400">Nome do morador</label><input value=${name} onChange=${e=>setName(e.target.value)} placeholder="Ex.: Maria" className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm outline-none"/>${dup&&html`<div className="text-[11px] text-amber-300">Já existe um morador com esse nome.</div>`}</div>
+    <label className="flex items-start gap-2 text-[11px] text-slate-300"><input type="checkbox" checked=${ok} onChange=${e=>setOk(e.target.checked)} className="mt-0.5"/><span>Declaro que a pessoa cadastrada (ou seu responsável legal) <b>consentiu</b> com o uso da sua biometria facial exclusivamente para evitar falsos alarmes neste sistema, conforme a LGPD (art. 11). Os dados ficam só neste navegador e podem ser apagados a qualquer momento.</span></label>
+    <div className="flex gap-2"><button onClick=${onClose} className="flex-1 py-2.5 rounded-xl border border-slate-600 text-sm">Cancelar</button><button onClick=${()=>can&&onSave(nm,smp)} disabled=${!can} className="flex-[2] py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-sm disabled:opacity-40">Salvar morador</button></div>
+    ${!can&&html`<div className="text-[10px] text-slate-500 text-center">Para salvar: nome, consentimento e pelo menos 3 amostras.</div>`}
+  </div></div></div>`;
 }
 function LiveCam({capRef,facing,ir,label,onStatus,forceDemo,ai}){
   const v=useRef(),c=useRef(),[mode,setMode]=useState('init'),[msg,setMsg]=useState('');
@@ -233,12 +298,12 @@ function LiveCam({capRef,facing,ir,label,onStatus,forceDemo,ai}){
   };
   return html`<div className="relative aspect-video rounded-xl overflow-hidden border-2 border-cyan-400 bg-black font-mono select-none text-white text-[9px]">
     <div className=${'absolute inset-0 '+(ir?'ir':'day')}><video ref=${v} playsInline muted autoPlay className=${'w-full h-full object-cover '+(mode==='live'?'':'hidden')}/><canvas ref=${c} width="640" height="360" className=${'w-full h-full object-cover '+(mode==='demo'?'':'hidden')}/></div>
-    ${ai&&html`<${AIOverlay} vref=${v} on=${ai.on&&mode==='live'} armed=${ai.armed} onHits=${ai.onHits}/>`}
+    ${ai&&html`<${AIOverlay} vref=${v} on=${ai.on&&mode==='live'} armed=${ai.armed} mor=${ai.mor} onHits=${ai.onHits}/>`}
     <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
     ${mode==='init'&&html`<div className="absolute inset-0 grid place-items-center text-xs text-cyan-200 bg-black/60 animate-pulse">Solicitando permissão da câmera...</div>`}
     <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="flex items-center gap-1.5 font-bold"><span className="text-red-500 animate-pulse">● REC AO VIVO</span></div><div>${label}</div><div className="opacity-80">WebRTC • ${mode==='live'?'câmera real':'modo demo'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
     ${mode==='demo'&&!forceDemo&&html`<div className="absolute bottom-6 inset-x-2 leading-tight bg-amber-500/25 border border-amber-400 text-amber-100 rounded px-2 py-1">${msg} Mantendo modo demonstração. Para usar a câmera real, abra o link em uma nova aba e permita o acesso.</div>`}
-    <${AIBadge} on=${!!(ai&&ai.on&&mode==='live')}/>
+    <${AIBadge} on=${!!(ai&&ai.on&&mode==='live')} fam=${!!(ai&&ai.mor&&ai.mor.length)}/>
   </div>`;
 }
 function Clock(){const [d,setD]=useState(new Date());useEffect(()=>{const i=setInterval(()=>setD(new Date()),1000);return()=>clearInterval(i)},[]);return html`<span className="tabular-nums">${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR')}</span>`}
@@ -260,8 +325,8 @@ function Cam({cam,det,ir,big,onClick,extra}){
 function App({goCam}){
   const [mode,setMode]=useState('total'),[co,setCo]=useState(false),[count,setCount]=useState(null),[alarm,setAlarm]=useState(false),[comm,setComm]=useState(false);
   const [nb,setNb]=useState(NB0),[chat,setChat]=useState([]),[tab,setTab]=useState('ctrl'),[ev,setEv]=useState(SEED),[hid,setHid]=useState([]);
-  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState(''),[aiOn,setAiOn]=useState(true);
-  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm,co};const AIR=useRef({}),ais=useAIS();
+  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState(''),[aiOn,setAiOn]=useState(true),[mor,setMor]=useState(loadMor),[famOn,setFamOn]=useState(true),[enr,setEnr]=useState(false);
+  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm,co};const AIR=useRef({}),ais=useAIS(),fst=useSt('face');
   const later=(f,ms)=>T.current.push(setTimeout(f,ms));
   const log=(x,k,img)=>setEv(e=>[{id:Math.random(),t:now(),x,k,img},...e]);
   const hlog=x=>setHid(h=>[{id:Math.random(),t:now(),x},...h]);
@@ -376,19 +441,27 @@ function App({goCam}){
     const go=()=>{const r=snap(true);if(!r)return;setAlarm(true);setCount(null);log('ALERTA CRÍTICO: intrusão detectada na '+r.label+'. Foto anexada','crit',r.src);toast('ALERTA CRÍTICO: foto enviada à vizinhança','crit');later(()=>{activate('Alerta com foto da câmera real');setNbPhoto({src:r.src,cam:r.label,t:now()})},900)};
     if(tab!=='cam'){setTab('cam');later(go,1400)}else go();
   };
+  const famActive=famOn&&mor.length>0;
   const aiHit=(key,label,dets,vd,irf)=>{
-    const s=AIR.current[key]||(AIR.current[key]={hum:0,pet:0,humT:0,petT:0}),r=R.current,t=Date.now();
-    const hum=dets.filter(d=>d.class==='person'&&d.score>=AI_CFG.minPessoa),pets=dets.filter(d=>d.class!=='person'&&d.score>=AI_CFG.minPet);
-    s.hum=hum.length?s.hum+1:0;s.pet=pets.length&&!hum.length?s.pet+1:0;
-    if(s.hum>=AI_CFG.framesPessoa&&t-s.humT>AI_CFG.cooldown){
-      s.humT=t;const sc=Math.round(Math.max(...hum.map(d=>d.score))*100);
-      if(r.co){hlog('IA detectou pessoa ('+sc+'%) em '+label+' durante desarme sob coação: central notificada em silêncio');return}
+    const s=AIR.current[key]||(AIR.current[key]={hum:0,pet:0,humT:0,petT:0,mor:{}}),r=R.current,t=Date.now();
+    const hum=dets.filter(d=>d.class==='person'&&d.score>=AI_CFG.minPessoa),unk=hum.filter(d=>!d.who),pets=dets.filter(d=>d.class!=='person'&&d.score>=AI_CFG.minPet);
+    hum.filter(d=>d.who).forEach(d=>{
+      if(t-(s.mor[d.who]||0)<AI_CFG.cooldownMorador)return;s.mor[d.who]=t;
+      const arm=r.mode!=='off'&&!r.co;if(arm)setIgn(n=>n+1);
+      log('Morador reconhecido: '+d.who+' (semelhança '+d.sim+'%) em '+label+(arm?'. Sistema armado: sirene NÃO disparada, sistema continua armado':''),'ok');
+      toast('Morador reconhecido: '+d.who+(arm?' · alarme não disparado':''),'ok');
+    });
+    s.hum=unk.length?s.hum+1:0;s.pet=pets.length&&!hum.length?s.pet+1:0;
+    const need=famActive?AI_CFG.framesDesconhecido:AI_CFG.framesPessoa,quem=famActive?'Pessoa não identificada':'Pessoa';
+    if(s.hum>=need&&t-s.humT>AI_CFG.cooldown){
+      s.humT=t;const sc=Math.round(Math.max(...unk.map(d=>d.score))*100);
+      if(r.co){hlog('IA detectou '+quem.toLowerCase()+' ('+sc+'%) em '+label+' durante desarme sob coação: central notificada em silêncio');return}
       if(r.alarm)return;
-      if(r.mode==='off'){log('IA (real): pessoa detectada ('+sc+'%) em '+label+'. Sistema desarmado: apenas registrado','warn');return}
+      if(r.mode==='off'){log('IA (real): '+quem.toLowerCase()+' detectada ('+sc+'%) em '+label+'. Sistema desarmado: apenas registrado','warn');return}
       const img=grab(vd,label,irf);if(img)addEv(img,label,true);
       setAlarm(true);setCount(null);setTab('cam');
-      log('IA (real): Pessoa detectada ('+sc+'%) em '+label+' com sistema armado. SIRENE DISPARADA'+(img?'. Foto anexada':''),'crit',img);
-      toast('ALERTA CRÍTICO: IA detectou pessoa em '+label,'crit');
+      log('IA (real): '+quem+' detectada ('+sc+'%) em '+label+' com sistema armado. SIRENE DISPARADA'+(img?'. Foto anexada':''),'crit',img);
+      toast('ALERTA CRÍTICO: '+quem.toLowerCase()+' em '+label,'crit');
       later(()=>{activate('Intrusão detectada pela IA ('+label+')');if(img)setNbPhoto({src:img,cam:label,t:now()})},900);
       return;
     }
@@ -398,6 +471,9 @@ function App({goCam}){
       toast('IA: '+nm+' detectado ('+sc+'%). Nenhum alarme disparado','ok');
     }
   };
+  const addMor=(name,descs)=>{setMor(a=>[...a,{id:Date.now(),name,descs,consent:new Date().toLocaleString('pt-BR')}]);setEnr(false);log('Morador cadastrado: '+name+' ('+descs.length+' amostras, consentimento registrado)','ok');toast(name+' cadastrado(a) como morador','ok')};
+  const delMor=m=>{if(!confirm('Excluir '+m.name+' e apagar seus dados biométricos?'))return;setMor(a=>a.filter(x=>x.id!==m.id));log('Dados biométricos de '+m.name+' excluídos','warn');toast(m.name+' excluído(a)','warn')};
+  const delAll=()=>{if(!confirm('Apagar os dados biométricos de todos os moradores?'))return;setMor([]);log('Todos os dados biométricos foram apagados','warn');toast('Dados biométricos apagados','warn')};
   const armed=mode!=='off'&&!co;
   const sos=()=>{
     hlog('SOS silencioso acionado: central notificada, sem sirene');
@@ -411,6 +487,8 @@ function App({goCam}){
   };
   const send=()=>{if(!msg.trim())return;say('Você',msg.trim(),true);setMsg('')};
 
+  useEffect(()=>{saveMor(mor)},[mor]);
+  useEffect(()=>{if(famOn&&mor.length&&ST.face.st!=='ok')loadFace().catch(()=>{})},[famOn,mor.length]);
   useEffect(()=>{const f=e=>e.key==='Escape'&&setFocus(null);window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f)},[]);
   useEffect(()=>{
     if(count===null)return;
@@ -448,6 +526,7 @@ function App({goCam}){
         ${mob.msg&&html`<div className="text-xs text-amber-200 border border-amber-500/50 rounded-lg p-2">${mob.msg}</div>`}
         <div className="grid grid-cols-2 gap-2"><button onClick=${startCont} className=${'py-2.5 rounded-xl border text-sm '+(mob.status==='fail'?'bg-amber-500/25 border-amber-400 text-amber-100 font-bold':'border-amber-500/50 text-amber-200')}>⚡ Modo Contingência</button><button onClick=${()=>setPm(null)} className="py-2.5 rounded-xl border border-slate-600 text-sm">Fechar</button></div></div>`}
     </div></div></div>`}
+    ${enr&&html`<${Enroll} onClose=${()=>setEnr(false)} onSave=${addMor} exists=${n=>mor.some(m=>m.name.toLowerCase()===n.toLowerCase())}/>`}
     ${add&&html`<div className="fixed inset-0 z-[45] bg-black/80 overflow-y-auto"><div className="min-h-full grid place-items-center p-4"><div className="w-full max-w-md rounded-3xl border border-slate-600 bg-[#0d1731] p-5">
       ${pair!==null?html`<div className="py-10 text-center space-y-4"><div className="mx-auto w-14 h-14 rounded-full border-4 border-emerald-400 border-t-transparent animate-spin"/><div className="font-semibold">${PSTEP(add)[pair]}</div><div className="h-1.5 rounded bg-slate-700 overflow-hidden"><div className="h-full bg-emerald-400 transition-all duration-500" style=${{width:((pair+1)*33.4)+'%'}}/></div><div className="text-xs text-slate-400">Pareando ${add.name}</div></div>`:html`<div className="space-y-4">
         <div><h3 className="font-bold text-lg">Parear nova câmera</h3><p className="text-xs text-slate-400">Compatível com qualquer câmera IoT genérica.</p></div>
@@ -501,21 +580,21 @@ function App({goCam}){
         <div className="text-center"><button onClick=${coercion} className="text-[11px] text-slate-600 hover:text-slate-400 underline underline-offset-2">desarmar (coação)</button></div>
       </div>`}
 
-      ${tab==='cam'&&html`<div className="space-y-3">
+      <div className=${tab==='cam'?'space-y-3':'hidden'}>
         <div className="flex items-center justify-between text-[11px] text-slate-400"><span className="flex items-center gap-2"><button onClick=${()=>setAdd({name:'',scene:'garagem',proto:'Wi-Fi P2P',ai:'pets'})} className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400 text-emerald-200 font-semibold">+ Nova Câmera</button><span className="hidden sm:inline">toque para ampliar</span></span><span className="flex rounded-lg overflow-hidden border border-slate-700">${[[false,'Dia'],[true,'IR']].map(([v,l])=>html`<button key=${l} onClick=${()=>setIr(v)} className=${'px-2.5 py-1 '+(ir===v?'bg-emerald-500/25 text-emerald-200':'')}>${l}</button>`)}</span></div>
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/50 px-3 py-2 text-[11px]"><div><div className="font-semibold text-slate-200">🧠 IA real nas câmeras ao vivo (COCO-SSD)</div><div className=${!aiOn?'text-slate-500':ais.st==='fail'?'text-red-300':ais.st==='ok'?'text-emerald-300':'text-amber-300'}>${!aiOn?'Desligada: alertas só pelos botões':ais.st==='ok'?'Ativa · pessoa + armado = alerta · cão/gato = ignorado':ais.st==='load'?'Baixando modelo de IA...':ais.st==='fail'?'Falha: '+ais.msg+'. Desligue e ligue para tentar de novo':'Inicia ao abrir a câmera real ou conectar o celular'}</div></div><button onClick=${()=>setAiOn(!aiOn)} className=${'shrink-0 px-2.5 py-1.5 rounded-lg border '+(aiOn?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>${aiOn?'Ligada':'Desligada'}</button></div>
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/50 px-3 py-2 text-[11px]"><div><div className="font-semibold text-slate-200">🧠 IA real nas câmeras ao vivo (COCO-SSD)</div><div className=${!aiOn?'text-slate-500':ais.st==='fail'?'text-red-300':ais.st==='ok'?'text-emerald-300':'text-amber-300'}>${!aiOn?'Desligada: alertas só pelos botões':ais.st==='ok'?'Ativa · pessoa + armado = alerta · cão/gato = ignorado'+(famActive?' · morador reconhecido = sem alarme':''):ais.st==='load'?'Baixando modelo de IA...':ais.st==='fail'?'Falha: '+ais.msg+'. Desligue e ligue para tentar de novo':'Inicia ao abrir a câmera real ou conectar o celular'}</div></div><button onClick=${()=>setAiOn(!aiOn)} className=${'shrink-0 px-2.5 py-1.5 rounded-lg border '+(aiOn?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>${aiOn?'Ligada':'Desligada'}</button></div>
         ${!live?html`<button onClick=${()=>{setLive(true);setLmode('init')}} className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500/25 to-emerald-500/25 border border-cyan-400 text-cyan-100 font-bold text-sm">📷 Usar Câmera Real (Celular/Webcam)</button>`:html`<div className="space-y-2 rounded-2xl border border-cyan-500/40 p-2 bg-cyan-500/5">
-          <${LiveCam} capRef=${capRef} facing=${facing} ir=${lir} label=${camLabel} onStatus=${setLmode} ai=${{on:aiOn,armed,onHits:(d,vd)=>aiHit('live',camLabel,d,vd,lir)}}/>
+          <${LiveCam} capRef=${capRef} facing=${facing} ir=${lir} label=${camLabel} onStatus=${setLmode} ai=${{on:aiOn,armed,mor:famOn?mor:null,onHits:(d,vd)=>aiHit('live',camLabel,d,vd,lir)}}/>
           <div className="grid grid-cols-[1fr_auto_auto] gap-2 items-center"><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><button onClick=${()=>setLir(!lir)} className=${'px-2.5 py-1.5 rounded-lg border text-[11px] '+(lir?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>Visão Noturna</button><button onClick=${()=>setLive(false)} className="px-2.5 py-1.5 rounded-lg border border-slate-600 text-[11px] text-slate-300">Encerrar</button></div>
           <div className="grid grid-cols-2 gap-2"><button onClick=${takePhoto} className="py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Capturar Evidência</button><button onClick=${alertLive} className="py-2.5 rounded-xl bg-red-600 font-bold text-xs">🚨 Disparar Alerta com Esta Imagem</button></div></div>`}
         ${!mob?html`<button onClick=${()=>setPm('choose')} className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-500/25 to-indigo-500/25 border border-violet-400 text-violet-100 font-bold text-sm">📱 Conectar Celular como Câmera</button>`:html`<div className="space-y-2 rounded-2xl border border-violet-500/40 p-2 bg-violet-500/5">
-          <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef} ai=${{on:aiOn,armed,onHits:(d,vd)=>aiHit('mob','Câmera Móvel (celular)',d,vd,ir)}}/>
+          <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef} ai=${{on:aiOn,armed,mor:famOn?mor:null,onHits:(d,vd)=>aiHit('mob','Câmera Móvel (celular)',d,vd,ir)}}/>
           <div className="flex justify-between items-center text-[11px] text-slate-300"><span className=${mob.status==='ok'?'text-emerald-300':mob.status==='fail'?'text-red-300':'text-amber-300'}>${STAT[mob.status]}${mob.rtt!=null?' · '+mob.rtt+' ms':''}</span><span className="flex gap-3"><button onClick=${()=>setPm('pair')} className="underline">Pareamento / QR</button><button onClick=${stopMob} className="text-red-400">Encerrar</button></span></div>
           <button onClick=${remoteSnap} className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Tirar Foto Remota</button>
           ${mob.mode==='cont'&&!mob.stream&&!mob.frame&&html`<div className="grid grid-cols-2 gap-2"><button onClick=${()=>simCmd('photo')} className="py-2 rounded-xl border border-amber-500/60 text-amber-200 text-[11px]">📱 Simular: celular envia foto</button><button onClick=${()=>simCmd('alert')} className="py-2 rounded-xl border border-red-500/60 text-red-300 text-[11px]">📱 Simular: 🚨 alerta do celular</button></div>`}</div>`}
         ${cams.map(c=>html`<div key=${c.id}><${Cam} cam=${c} det=${det[c.id]} ir=${ir} onClick=${()=>setFocus(c.id)} extra=${c.id==='portao'&&comm&&html`<div className="absolute bottom-1.5 right-2 text-[9px] bg-violet-500/40 text-violet-100 border border-violet-300 rounded px-1.5 py-0.5">Acesso comunitário liberado</div>`}/><div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1"><span>${c.proto} · IA: ${AIL[c.ai]}</span><span className="flex gap-3"><button onClick=${()=>toggleCam(c)} className="text-amber-300">${c.off?'Ativar':'Desativar'}</button><button onClick=${()=>removeCam(c)} className="text-red-400">Remover</button></span></div></div>`)}
         ${cams.length===0&&html`<div className="text-center text-xs text-slate-500 py-8">Nenhuma câmera cadastrada.</div>`}
-      </div>`}
+      </div>
 
       ${tab==='rede'&&html`<div className="space-y-3">
         <svg viewBox="0 0 200 200" className="w-full max-w-[230px] mx-auto">
@@ -534,6 +613,18 @@ function App({goCam}){
         </div>`}
       </div>`}
 
+      ${tab==='mor'&&html`<div className="space-y-3">
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/5 p-3 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2"><div className="font-semibold text-sm text-emerald-200 flex items-center gap-1.5"><${Icon} n="face" s=${16}/>Modo Morador</div><button onClick=${()=>setFamOn(!famOn)} className=${'px-2.5 py-1 rounded-lg border text-[11px] '+(famOn?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>${famOn?'Ativo':'Desligado'}</button></div>
+          <p className="text-slate-300">Quando a IA vê uma pessoa, compara o rosto com os moradores cadastrados. Morador reconhecido não dispara a sirene. <b>Na dúvida (rosto não visível ou não reconhecido), o sistema trata como desconhecido e alerta.</b> O reconhecimento nunca desarma o sistema.</p>
+          <div className=${fst.st==='fail'?'text-red-300':fst.st==='ok'?'text-emerald-300':'text-slate-400'}>${fst.st==='ok'?'Modelo facial pronto (face-api: TinyFaceDetector + FaceRecognitionNet)':fst.st==='load'?'Baixando modelo facial (~7 MB)...':fst.st==='fail'?'Falha no modelo facial: '+fst.msg:'O modelo facial é baixado ao cadastrar o primeiro morador.'}</div>
+        </div>
+        <button onClick=${()=>setEnr(true)} className="w-full py-3 rounded-2xl bg-emerald-500/20 border border-emerald-400 text-emerald-200 font-bold text-sm">+ Cadastrar morador</button>
+        ${mor.length===0?html`<div className="text-center text-xs text-slate-500 py-4">Nenhum morador cadastrado.</div>`:mor.map(m=>html`<div key=${m.id} className="flex items-center justify-between rounded-xl bg-slate-800/50 border border-slate-700 px-3 py-2"><div><div className="font-medium text-sm">${m.name}</div><div className="text-[10px] text-slate-500">${m.descs.length} amostras · consentimento em ${m.consent}</div></div><button onClick=${()=>delMor(m)} className="text-[11px] text-red-400">Excluir</button></div>`)}
+        ${mor.length>0&&html`<button onClick=${delAll} className="w-full text-[11px] text-red-400 underline">Apagar todos os dados biométricos</button>`}
+        <div className="text-[10px] text-slate-500 leading-snug">🔒 LGPD: biometria é dado pessoal sensível. Só são salvos descritores numéricos (128 números por amostra), apenas neste navegador; nenhuma foto é armazenada ou enviada. O cadastro exige consentimento e pode ser excluído a qualquer momento.</div>
+      </div>`}
+
       ${tab==='ev'&&html`<div className="space-y-2">
         <div className="rounded-2xl border border-slate-700 bg-slate-900/50 p-2.5 space-y-2"><div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5"><${Icon} n="cam" s=${13}/>Evidências Capturadas (${evid.length})</div>${evid.length===0?html`<div className="text-[11px] text-slate-500">Nenhuma foto ainda. Use a câmera real na aba Câmeras.</div>`:html`<div className="grid grid-cols-2 gap-2">${evid.map(x=>html`<button key=${x.id} onClick=${()=>setZoom(x)} className="text-left"><img src=${x.src} className=${'rounded-lg w-full border '+(x.al?'border-red-500':'border-slate-700')}/><div className="text-[10px] text-slate-400 mt-0.5 leading-tight">${x.cam}<br/>${x.d} ${x.t}${x.al?' · ALERTA':''}</div></button>`)}</div>`}</div>
         <div className="text-xs text-slate-400 flex items-center gap-1"><${Icon} n="clock" s=${13}/>Linha do tempo em tempo real</div>
@@ -541,8 +632,8 @@ function App({goCam}){
       </div>`}
       </div>
 
-      <div className="grid grid-cols-4 border-t border-slate-800 bg-[#0a1228]">
-        ${[['ctrl','shield','Controle'],['cam','cam','Câmeras'],['rede','users','Rede'],['ev','clock','Eventos']].map(([k,ic,l])=>html`<button key=${k} onClick=${()=>setTab(k)} className=${'py-2.5 flex flex-col items-center gap-0.5 text-[10px] '+(tab===k?'text-emerald-300':'text-slate-500')}><${Icon} n=${ic} s=${19}/>${l}</button>`)}
+      <div className="grid grid-cols-5 border-t border-slate-800 bg-[#0a1228]">
+        ${[['ctrl','shield','Controle'],['cam','cam','Câmeras'],['rede','users','Rede'],['mor','face','Moradores'],['ev','clock','Eventos']].map(([k,ic,l])=>html`<button key=${k} onClick=${()=>setTab(k)} className=${'py-2.5 flex flex-col items-center gap-0.5 text-[10px] '+(tab===k?'text-emerald-300':'text-slate-500')}><${Icon} n=${ic} s=${19}/>${l}</button>`)}
       </div>
 
       ${count!==null&&html`<div className="absolute inset-x-2 bottom-16 z-20 rounded-2xl border border-red-500 bg-[#1a0a0d]/95 shadow-2xl flex flex-col items-center gap-2 p-4 text-center">
