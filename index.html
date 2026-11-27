@@ -116,16 +116,17 @@ const PID=c=>'sentinelmesh-'+c.toLowerCase();
 const STAT={init:'Registrando código...',wait:'Aguardando pareamento...',conn:'Conectando P2P...',ok:'Celular Conectado!',fail:'Falha na conexão P2P',cont:'Modo Contingência ativo'};
 const grab=(vd,label,ir,maxW=800,q=.85)=>{if(!vd||!vd.videoWidth)return null;const s=Math.min(1,maxW/vd.videoWidth),o=document.createElement('canvas');o.width=Math.round(vd.videoWidth*s);o.height=Math.round(vd.videoHeight*s);const g=o.getContext('2d');if(ir)g.filter=IRF;g.drawImage(vd,0,0,o.width,o.height);g.filter='none';const f=Math.max(11,o.width/42);g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,o.height-f*2,o.width,f*2);g.fillStyle='#fff';g.font=f+'px monospace';g.fillText('REC · '+label+' · '+new Date().toLocaleString('pt-BR'),f/2,o.height-f*.6);return o.toDataURL('image/jpeg',q)};
 function QR({text}){const r=useRef();useEffect(()=>{if(!r.current)return;r.current.innerHTML='';if(typeof QRCode!=='undefined')new QRCode(r.current,{text,width:150,height:150,colorDark:'#0b1530',colorLight:'#ffffff'})},[text]);return html`<div ref=${r} className="p-2 bg-white rounded-xl inline-block min-w-[166px] min-h-[166px]"/>`}
-function MobileCam({mob,ir,vref,simRef}){
+function MobileCam({mob,ir,vref,simRef,ai}){
   const {stream,frame,mode,status,rtt}=mob,sim=!stream&&!frame&&mode==='cont';
   useEffect(()=>{if(vref.current)vref.current.srcObject=stream||null},[stream,sim,frame]);
   if(sim)return html`<${LiveCam} capRef=${simRef} facing="user" ir=${ir} label="Câmera Móvel (simulada)" onStatus=${()=>{}} forceDemo=${true}/>`;
   return html`<div className="relative aspect-video rounded-xl overflow-hidden border-2 border-violet-400 bg-black font-mono text-white text-[9px] select-none">
     <div className=${'absolute inset-0 '+(ir?'ir':'day')}>${frame&&!stream?html`<img src=${frame} className="w-full h-full object-cover"/>`:html`<video ref=${vref} playsInline muted autoPlay className="w-full h-full object-cover"/>`}</div>
+    ${ai&&html`<${AIOverlay} vref=${vref} on=${ai.on&&!!stream} armed=${ai.armed} onHits=${ai.onHits}/>`}
     <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
     ${!stream&&!frame&&html`<div className="absolute inset-0 grid place-items-center text-xs text-violet-200 bg-black/70 text-center p-4 animate-pulse">${STAT[status]}</div>`}
     <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="font-bold"><span className="text-red-500 animate-pulse">● ${stream?'TRANSMISSÃO P2P AO VIVO':'CONTINGÊNCIA · FRAMES'}</span></div><div>Câmera Móvel (Celular Conectado)</div><div className="opacity-80">${rtt!=null?'Latência '+rtt+' ms':'Latência --'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
-    <div className="absolute bottom-1.5 left-2 text-emerald-300 flex items-center gap-1"><${Icon} n="eye" s=${11}/>IA Ativa: Monitorando</div></div>`;
+    <${AIBadge} on=${!!(ai&&ai.on&&stream)}/></div>`;
 }
 function PhoneCam({code0,onExit}){
   const [code,setCode]=useState(code0.toUpperCase()),[facing,setFacing]=useState('environment'),[st,setSt]=useState('idle'),[msg,setMsg]=useState(''),[cont,setCont]=useState(false),[last,setLast]=useState('');
@@ -160,7 +161,47 @@ function Root(){
   return cm?html`<${PhoneCam} code0=${code0} onExit=${()=>setCm(false)}/>`:html`<${App} goCam=${()=>setCm(true)}/>`;
 }
 const IRF='grayscale(1) sepia(1) hue-rotate(75deg) saturate(3) brightness(1.15) contrast(1.15)';
-function LiveCam({capRef,facing,ir,label,onStatus,forceDemo}){
+/* ===== IA real: TensorFlow.js + COCO-SSD (roda no navegador, sem servidor) ===== */
+const TFJS='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+const COCO='https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
+const AIC={person:['Pessoa','human'],dog:['Cão','pet'],cat:['Gato','pet']};
+const AI_CFG={intervalo:400,minPessoa:.6,minPet:.5,framesPessoa:3,framesPet:2,cooldown:20000};
+let AIP=null;const AIS={st:'idle',msg:''},aiSubs=new Set();
+const setAIS=(st,msg='')=>{AIS.st=st;AIS.msg=msg;aiSubs.forEach(f=>f({...AIS}))};
+const addScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>no(new Error('não foi possível baixar '+src.split('/npm/')[1]));document.head.appendChild(e)});
+const loadAI=()=>AIP||(AIP=(async()=>{
+  setAIS('load');
+  try{if(!window.tf)await addScript(TFJS);if(!window.cocoSsd)await addScript(COCO);const m=await cocoSsd.load({base:'lite_mobilenet_v2'});setAIS('ok');return m}
+  catch(e){AIP=null;setAIS('fail',(e&&e.message)||'erro ao carregar o modelo');throw e}
+})());
+function useAIS(){const [s,setS]=useState({...AIS});useEffect(()=>{aiSubs.add(setS);return()=>{aiSubs.delete(setS)}},[]);return s}
+function AIOverlay({vref,on,armed,onHits}){
+  const [dets,setDets]=useState([]),[dim,setDim]=useState([640,360]),cb=useRef(onHits);cb.current=onHits;
+  useEffect(()=>{
+    if(!on){setDets([]);return}
+    let dead=false,tm;
+    const loop=async()=>{
+      if(dead)return;
+      try{
+        const m=await loadAI();if(dead)return;const v=vref.current;
+        if(v&&v.readyState>=2&&v.videoWidth){const r=(await m.detect(v,6,.45)).filter(d=>AIC[d.class]);if(dead)return;setDim([v.videoWidth,v.videoHeight]);setDets(r);cb.current&&cb.current(r,v)}
+      }catch(e){setDets([]);return}
+      tm=setTimeout(loop,AI_CFG.intervalo);
+    };
+    loop();return()=>{dead=true;clearTimeout(tm)};
+  },[on]);
+  if(!on||!dets.length)return null;
+  const [W,H]=dim,fs=Math.max(12,W/40);
+  return html`<svg viewBox=${'0 0 '+W+' '+H} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full pointer-events-none">${dets.map((d,i)=>{
+    const [x,y,w,h]=d.bbox,[nm,t]=AIC[d.class],pet=t==='pet',c=pet?'#bef264':'#ef4444',l='IA: '+nm+' '+Math.round(d.score*100)+'% · '+(pet?'ignorado':armed?'ALERTA':'registrado'),ly=y>fs*1.5?y-fs*1.4:y+h;
+    return html`<g key=${i}><rect x=${x} y=${y} width=${w} height=${h} fill=${c} fillOpacity=".12" stroke=${c} strokeWidth=${Math.max(2,W/220)} strokeDasharray=${pet?(fs/2)+' '+(fs/3):'none'}/><rect x=${x} y=${ly} width=${l.length*fs*.62+fs*.6} height=${fs*1.4} fill=${c}/><text x=${x+fs*.3} y=${ly+fs*1.05} fontSize=${fs} fontWeight="700" fontFamily="monospace" fill=${pet?'#1a2e05':'#fff'}>${l}</text></g>`})}</svg>`;
+}
+function AIBadge({on}){
+  const s=useAIS(),ok=on&&s.st==='ok';
+  const t=!on?'IA: sem análise nesta fonte':s.st==='ok'?'IA real (COCO-SSD): analisando':s.st==='fail'?'IA indisponível':'IA: carregando modelo...';
+  return html`<div className=${'absolute bottom-1.5 left-2 flex items-center gap-1 '+(ok?'text-emerald-300':'text-amber-200')}><${Icon} n="eye" s=${11}/>${t}</div>`;
+}
+function LiveCam({capRef,facing,ir,label,onStatus,forceDemo,ai}){
   const v=useRef(),c=useRef(),[mode,setMode]=useState('init'),[msg,setMsg]=useState('');
   useEffect(()=>{
     let st=null,dead=false;setMode('init');if(forceDemo){setMode('demo');onStatus('demo');setMsg('Feed simulado em modo contingência.');return}
@@ -192,11 +233,12 @@ function LiveCam({capRef,facing,ir,label,onStatus,forceDemo}){
   };
   return html`<div className="relative aspect-video rounded-xl overflow-hidden border-2 border-cyan-400 bg-black font-mono select-none text-white text-[9px]">
     <div className=${'absolute inset-0 '+(ir?'ir':'day')}><video ref=${v} playsInline muted autoPlay className=${'w-full h-full object-cover '+(mode==='live'?'':'hidden')}/><canvas ref=${c} width="640" height="360" className=${'w-full h-full object-cover '+(mode==='demo'?'':'hidden')}/></div>
+    ${ai&&html`<${AIOverlay} vref=${v} on=${ai.on&&mode==='live'} armed=${ai.armed} onHits=${ai.onHits}/>`}
     <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
     ${mode==='init'&&html`<div className="absolute inset-0 grid place-items-center text-xs text-cyan-200 bg-black/60 animate-pulse">Solicitando permissão da câmera...</div>`}
     <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="flex items-center gap-1.5 font-bold"><span className="text-red-500 animate-pulse">● REC AO VIVO</span></div><div>${label}</div><div className="opacity-80">WebRTC • ${mode==='live'?'câmera real':'modo demo'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
     ${mode==='demo'&&!forceDemo&&html`<div className="absolute bottom-6 inset-x-2 leading-tight bg-amber-500/25 border border-amber-400 text-amber-100 rounded px-2 py-1">${msg} Mantendo modo demonstração. Para usar a câmera real, abra o link em uma nova aba e permita o acesso.</div>`}
-    <div className="absolute bottom-1.5 left-2 text-emerald-300 flex items-center gap-1"><${Icon} n="eye" s=${11}/>IA Ativa: Monitorando</div>
+    <${AIBadge} on=${!!(ai&&ai.on&&mode==='live')}/>
   </div>`;
 }
 function Clock(){const [d,setD]=useState(new Date());useEffect(()=>{const i=setInterval(()=>setD(new Date()),1000);return()=>clearInterval(i)},[]);return html`<span className="tabular-nums">${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR')}</span>`}
@@ -218,8 +260,8 @@ function Cam({cam,det,ir,big,onClick,extra}){
 function App({goCam}){
   const [mode,setMode]=useState('total'),[co,setCo]=useState(false),[count,setCount]=useState(null),[alarm,setAlarm]=useState(false),[comm,setComm]=useState(false);
   const [nb,setNb]=useState(NB0),[chat,setChat]=useState([]),[tab,setTab]=useState('ctrl'),[ev,setEv]=useState(SEED),[hid,setHid]=useState([]);
-  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState('');
-  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm};
+  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState(''),[aiOn,setAiOn]=useState(true);
+  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm,co};const AIR=useRef({}),ais=useAIS();
   const later=(f,ms)=>T.current.push(setTimeout(f,ms));
   const log=(x,k,img)=>setEv(e=>[{id:Math.random(),t:now(),x,k,img},...e]);
   const hlog=x=>setHid(h=>[{id:Math.random(),t:now(),x},...h]);
@@ -334,13 +376,36 @@ function App({goCam}){
     const go=()=>{const r=snap(true);if(!r)return;setAlarm(true);setCount(null);log('ALERTA CRÍTICO: intrusão detectada na '+r.label+'. Foto anexada','crit',r.src);toast('ALERTA CRÍTICO: foto enviada à vizinhança','crit');later(()=>{activate('Alerta com foto da câmera real');setNbPhoto({src:r.src,cam:r.label,t:now()})},900)};
     if(tab!=='cam'){setTab('cam');later(go,1400)}else go();
   };
+  const aiHit=(key,label,dets,vd,irf)=>{
+    const s=AIR.current[key]||(AIR.current[key]={hum:0,pet:0,humT:0,petT:0}),r=R.current,t=Date.now();
+    const hum=dets.filter(d=>d.class==='person'&&d.score>=AI_CFG.minPessoa),pets=dets.filter(d=>d.class!=='person'&&d.score>=AI_CFG.minPet);
+    s.hum=hum.length?s.hum+1:0;s.pet=pets.length&&!hum.length?s.pet+1:0;
+    if(s.hum>=AI_CFG.framesPessoa&&t-s.humT>AI_CFG.cooldown){
+      s.humT=t;const sc=Math.round(Math.max(...hum.map(d=>d.score))*100);
+      if(r.co){hlog('IA detectou pessoa ('+sc+'%) em '+label+' durante desarme sob coação: central notificada em silêncio');return}
+      if(r.alarm)return;
+      if(r.mode==='off'){log('IA (real): pessoa detectada ('+sc+'%) em '+label+'. Sistema desarmado: apenas registrado','warn');return}
+      const img=grab(vd,label,irf);if(img)addEv(img,label,true);
+      setAlarm(true);setCount(null);setTab('cam');
+      log('IA (real): Pessoa detectada ('+sc+'%) em '+label+' com sistema armado. SIRENE DISPARADA'+(img?'. Foto anexada':''),'crit',img);
+      toast('ALERTA CRÍTICO: IA detectou pessoa em '+label,'crit');
+      later(()=>{activate('Intrusão detectada pela IA ('+label+')');if(img)setNbPhoto({src:img,cam:label,t:now()})},900);
+      return;
+    }
+    if(s.pet>=AI_CFG.framesPet&&t-s.petT>AI_CFG.cooldown){
+      s.petT=t;const b=pets.reduce((a,d)=>d.score>a.score?d:a),sc=Math.round(b.score*100),nm=AIC[b.class][0];
+      setIgn(n=>n+1);log('IA (real): '+nm+' detectado ('+sc+'%) em '+label+'. Pet ignorado, sirene não disparada','ai');
+      toast('IA: '+nm+' detectado ('+sc+'%). Nenhum alarme disparado','ok');
+    }
+  };
+  const armed=mode!=='off'&&!co;
   const sos=()=>{
     hlog('SOS silencioso acionado: central notificada, sem sirene');
     toast('Pedido de socorro enviado em silêncio','crit');
     activate('Maria acionou o SOS silencioso');
   };
   const reset=()=>{
-    T.current.forEach(clearTimeout);T.current=[];R.current.comm=false;
+    T.current.forEach(clearTimeout);T.current=[];R.current.comm=false;AIR.current={};
     setMode('total');setCo(false);setCount(null);setAlarm(false);setComm(false);setNb(NB0);setChat([]);setTab('ctrl');setEv(SEED);setHid([]);setDet({});setIgn(1);setMsg('');setToasts([]);setCams(CAMS0);setAdd(null);setPair(null);setEvid([]);setNbPhoto(null);setZoom(null);
     toast('Sistema resetado ao estado normal','ok');
   };
@@ -438,12 +503,13 @@ function App({goCam}){
 
       ${tab==='cam'&&html`<div className="space-y-3">
         <div className="flex items-center justify-between text-[11px] text-slate-400"><span className="flex items-center gap-2"><button onClick=${()=>setAdd({name:'',scene:'garagem',proto:'Wi-Fi P2P',ai:'pets'})} className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400 text-emerald-200 font-semibold">+ Nova Câmera</button><span className="hidden sm:inline">toque para ampliar</span></span><span className="flex rounded-lg overflow-hidden border border-slate-700">${[[false,'Dia'],[true,'IR']].map(([v,l])=>html`<button key=${l} onClick=${()=>setIr(v)} className=${'px-2.5 py-1 '+(ir===v?'bg-emerald-500/25 text-emerald-200':'')}>${l}</button>`)}</span></div>
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/50 px-3 py-2 text-[11px]"><div><div className="font-semibold text-slate-200">🧠 IA real nas câmeras ao vivo (COCO-SSD)</div><div className=${!aiOn?'text-slate-500':ais.st==='fail'?'text-red-300':ais.st==='ok'?'text-emerald-300':'text-amber-300'}>${!aiOn?'Desligada: alertas só pelos botões':ais.st==='ok'?'Ativa · pessoa + armado = alerta · cão/gato = ignorado':ais.st==='load'?'Baixando modelo de IA...':ais.st==='fail'?'Falha: '+ais.msg+'. Desligue e ligue para tentar de novo':'Inicia ao abrir a câmera real ou conectar o celular'}</div></div><button onClick=${()=>setAiOn(!aiOn)} className=${'shrink-0 px-2.5 py-1.5 rounded-lg border '+(aiOn?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>${aiOn?'Ligada':'Desligada'}</button></div>
         ${!live?html`<button onClick=${()=>{setLive(true);setLmode('init')}} className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500/25 to-emerald-500/25 border border-cyan-400 text-cyan-100 font-bold text-sm">📷 Usar Câmera Real (Celular/Webcam)</button>`:html`<div className="space-y-2 rounded-2xl border border-cyan-500/40 p-2 bg-cyan-500/5">
-          <${LiveCam} capRef=${capRef} facing=${facing} ir=${lir} label=${camLabel} onStatus=${setLmode}/>
+          <${LiveCam} capRef=${capRef} facing=${facing} ir=${lir} label=${camLabel} onStatus=${setLmode} ai=${{on:aiOn,armed,onHits:(d,vd)=>aiHit('live',camLabel,d,vd,lir)}}/>
           <div className="grid grid-cols-[1fr_auto_auto] gap-2 items-center"><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><button onClick=${()=>setLir(!lir)} className=${'px-2.5 py-1.5 rounded-lg border text-[11px] '+(lir?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>Visão Noturna</button><button onClick=${()=>setLive(false)} className="px-2.5 py-1.5 rounded-lg border border-slate-600 text-[11px] text-slate-300">Encerrar</button></div>
           <div className="grid grid-cols-2 gap-2"><button onClick=${takePhoto} className="py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Capturar Evidência</button><button onClick=${alertLive} className="py-2.5 rounded-xl bg-red-600 font-bold text-xs">🚨 Disparar Alerta com Esta Imagem</button></div></div>`}
         ${!mob?html`<button onClick=${()=>setPm('choose')} className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-500/25 to-indigo-500/25 border border-violet-400 text-violet-100 font-bold text-sm">📱 Conectar Celular como Câmera</button>`:html`<div className="space-y-2 rounded-2xl border border-violet-500/40 p-2 bg-violet-500/5">
-          <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef}/>
+          <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef} ai=${{on:aiOn,armed,onHits:(d,vd)=>aiHit('mob','Câmera Móvel (celular)',d,vd,ir)}}/>
           <div className="flex justify-between items-center text-[11px] text-slate-300"><span className=${mob.status==='ok'?'text-emerald-300':mob.status==='fail'?'text-red-300':'text-amber-300'}>${STAT[mob.status]}${mob.rtt!=null?' · '+mob.rtt+' ms':''}</span><span className="flex gap-3"><button onClick=${()=>setPm('pair')} className="underline">Pareamento / QR</button><button onClick=${stopMob} className="text-red-400">Encerrar</button></span></div>
           <button onClick=${remoteSnap} className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Tirar Foto Remota</button>
           ${mob.mode==='cont'&&!mob.stream&&!mob.frame&&html`<div className="grid grid-cols-2 gap-2"><button onClick=${()=>simCmd('photo')} className="py-2 rounded-xl border border-amber-500/60 text-amber-200 text-[11px]">📱 Simular: celular envia foto</button><button onClick=${()=>simCmd('alert')} className="py-2 rounded-xl border border-red-500/60 text-red-300 text-[11px]">📱 Simular: 🚨 alerta do celular</button></div>`}</div>`}
@@ -490,7 +556,7 @@ function App({goCam}){
     </div>
 
     <div className="rounded-3xl border border-slate-700 bg-[#0d1731] p-5 space-y-4">
-      <div><h2 className="font-bold text-lg flex items-center gap-2">Simulador de Sensores IoT <span className="text-xs font-semibold text-amber-300 border border-amber-400/50 rounded px-1.5 py-0.5">Demo TCC</span></h2><p className="text-xs text-slate-400 mt-1">Fluxo sugerido: 1 → 2 → 3 → 4. Cada botão dispara eventos reais no app ao lado.</p></div>
+      <div><h2 className="font-bold text-lg flex items-center gap-2">Simulador de Sensores IoT <span className="text-xs font-semibold text-amber-300 border border-amber-400/50 rounded px-1.5 py-0.5">Demo TCC</span></h2><p className="text-xs text-slate-400 mt-1">Fluxo sugerido: 1 → 2 → 3 → 4. Cada botão dispara eventos reais no app ao lado. As câmeras desenhadas são simuladas; a câmera real e o celular conectado são analisados pela IA real (COCO-SSD).</p></div>
       ${[
         [pet,'act','1 · Simular Movimento de Pet no Quintal','IA classifica como cão/gato (98%), registra na timeline e não dispara a sirene.','border-emerald-500/50 hover:bg-emerald-500/10 text-emerald-300'],
         [breakIn,'door','2 · Simular Arrombamento Porta da Sala','Se armado: contagem de 15 s. Sem desarme, sirene e alerta crítico.','border-amber-500/50 hover:bg-amber-500/10 text-amber-300'],
