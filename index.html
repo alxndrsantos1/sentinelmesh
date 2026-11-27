@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SentinelMesh — Protótipo TCC</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:#070d1c;color:#e2e8f0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}100%{box-shadow:0 0 0 24px rgba(239,68,68,0)}}
+.ring{animation:ring 1.3s infinite}
+.scan{background:repeating-linear-gradient(0deg,rgba(255,255,255,.04) 0 1px,transparent 1px 3px)}
+@keyframes sweep{0%{transform:translateY(-10%)}100%{transform:translateY(1100%)}}
+.sweep{position:absolute;left:0;right:0;top:0;height:6%;background:linear-gradient(transparent,rgba(255,255,255,.08),transparent);animation:sweep 5s linear infinite}
+.ir{filter:grayscale(1) sepia(1) hue-rotate(75deg) saturate(3) brightness(1.15) contrast(1.15)}
+.day{filter:saturate(.95) contrast(1.05) brightness(.95)}
+.vig{background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6) 100%)}
+@keyframes flash{0%{opacity:.95}100%{opacity:0}}
+.flash{animation:flash .45s ease-out forwards}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const {useState,useEffect,useRef}=React;
+const html=htm.bind(React.createElement);
+const I={
+shield:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+check:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+unlock:'<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+wifi:'<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/>',
+batt:'<rect width="16" height="10" x="2" y="7" rx="2"/><path d="M22 11v2"/><path d="M6 11v2M10 11v2"/>',
+bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+cam:'<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+eye:'<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+reset:'<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 16h5v5"/>',
+act:'<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+door:'<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.56v16.16a1 1 0 0 1-1.24.97L5 20V5.56a2 2 0 0 1 1.52-1.94l4-1A2 2 0 0 1 13 4.56Z"/>',
+clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+home:'<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>'
+};
+const Icon=({n,s=20,c=''})=>html`<svg width=${s} height=${s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className=${c} dangerouslySetInnerHTML=${{__html:I[n]}}/>`;
+
+const LBL={off:'Desarmado',total:'Armado Total',night:'Armado Perimetral / Noturno'};
+const K={ok:'bg-emerald-400',ai:'bg-cyan-400',warn:'bg-amber-400',crit:'bg-red-500',net:'bg-violet-400'};
+const CAMS0=[{id:'quintal',name:'Quintal',scene:'quintal',proto:'Wi-Fi P2P',ai:'pets'},{id:'sala',name:'Sala de Estar',scene:'sala',proto:'RTSP / ONVIF Genérico',ai:'pets'},{id:'portao',name:'Portão Principal',scene:'portao',proto:'RTSP / ONVIF Genérico',ai:'pets'}];
+const AIL={pets:'Ignorando pets',human:'Só humanos',total:'Monitoramento total'};
+const BOXD={pet:[120,112,72,44],human:[135,72,50,90]};
+const SCN=[['quintal','Quintal'],['sala','Sala'],['portao','Portão'],['garagem','Garagem'],['corredor','Corredor'],['quarto','Quarto'],['gourmet','Gourmet'],['varanda','Varanda']];
+const QS={'Garagem':'garagem','Corredor':'corredor','Quarto Bebê':'quarto','Área Gourmet':'gourmet','Varanda':'varanda'};
+const PROTOS=[['Wi-Fi P2P','Wi-Fi P2P'],['RTSP / ONVIF Genérico','RTSP / ONVIF'],['Hub Zigbee','Hub Zigbee']];
+const PSTEP=f=>['Buscando dispositivo na rede local...','Configurando stream '+(f.proto.startsWith('RTSP')?'RTSP':f.proto)+'...','Calibrando IA...'];
+const Seg=({v,o,on,cols})=>html`<div className=${'grid gap-1.5 '+cols}>${o.map(([k,l])=>html`<button key=${k} onClick=${()=>on(k)} className=${'px-2 py-1.5 rounded-lg border text-[11px] '+(v===k?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>${l}</button>`)}</div>`;
+const BOX={quintal:{pet:[165,110,72,44]},sala:{human:[236,58,52,94]},portao:{human:[150,80,50,86]}};
+const SEED=[{id:1,t:'18:32:40',x:'IA ignorou movimento de Pet no quintal (98% cão/gato)',k:'ai'},{id:2,t:'18:30:12',x:'Alarme armado por Maria (Total)',k:'ok'}];
+const NB0=[{id:1,name:'João (nº 14)',d:'60 m',st:'idle',x:140,y:68},{id:2,name:'Portaria Rua B',d:'120 m',st:'idle',x:52,y:146},{id:3,name:'Dona Rita (nº 9)',d:'180 m',st:'idle',x:154,y:154}];
+const NBST={idle:['Verificado · standby','text-slate-400','#64748b'],alert:['Alerta recebido','text-amber-300','#fbbf24'],cam:['Visualizou câmera externa','text-emerald-300','#34d399'],ok:['Portaria acionada','text-emerald-300','#34d399']};
+const now=()=>new Date().toLocaleTimeString('pt-BR');
+
+const Quintal=()=>html`<g>
+<defs><linearGradient id="qs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1e2c52"/><stop offset="1" stopColor="#8fa0c4"/></linearGradient><linearGradient id="qg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4a8a40"/><stop offset="1" stopColor="#224d24"/></linearGradient></defs>
+<rect width="320" height="180" fill="url(#qs)"/><rect y="52" width="320" height="52" fill="#b8a48a"/>
+<path d="M0 64H320M0 76H320M0 88H320M20 52V64M60 64V76M100 52V64M140 64V76M180 52V64M220 64V76M260 52V64M300 64V76M40 76V88M80 88V104M120 76V88M160 88V104M200 76V88M240 88V104M280 76V88" stroke="#00000030"/>
+<rect y="48" width="320" height="6" fill="#8a7a66"/><rect y="100" width="320" height="80" fill="url(#qg)"/>
+<path d="M0 118H320M0 138H320M0 160H320" stroke="#ffffff14" strokeWidth="6"/><path d="M232 104H320V180H196Z" fill="#a9a59c" opacity=".75"/>
+<rect x="36" y="56" width="9" height="56" fill="#5a3d25"/><circle cx="40" cy="36" r="27" fill="#2c6329"/><circle cx="20" cy="50" r="18" fill="#3a7a34"/><circle cx="62" cy="48" r="19" fill="#33702f"/>
+<ellipse cx="100" cy="106" rx="26" ry="9" fill="#2a5e2b"/><ellipse cx="270" cy="104" rx="22" ry="8" fill="#2a5e2b"/>
+<rect x="296" y="30" width="4" height="74" fill="#2a2d33"/><circle cx="298" cy="28" r="6" fill="#ffe9a8"/>
+<rect x="120" y="128" width="26" height="14" rx="3" fill="#7a5230"/><path d="M118 130L133 118L148 130Z" fill="#5a3a22"/></g>`;
+const Sala=()=>html`<g>
+<rect width="320" height="180" fill="#7b6b5b"/><rect y="118" width="320" height="62" fill="#5a4230"/><path d="M0 132H320M0 148H320M0 166H320" stroke="#00000030"/>
+<rect x="28" y="22" width="86" height="64" fill="#e6dfd0"/><rect x="33" y="27" width="76" height="54" fill="#8fb3dc"/><path d="M71 27V81M33 54H109" stroke="#e6dfd0" strokeWidth="3"/>
+<path d="M33 27L52 27L46 81L33 81Z" fill="#8a4848"/><path d="M109 27L90 27L96 81L109 81Z" fill="#8a4848"/>
+<rect x="132" y="24" width="44" height="32" fill="#2e2a26"/><rect x="135" y="27" width="38" height="26" fill="#9a8a6a"/>
+<ellipse cx="150" cy="160" rx="84" ry="14" fill="#6a3a3a" opacity=".7"/>
+<rect x="100" y="84" width="112" height="30" rx="9" fill="#4a5266"/><rect x="92" y="96" width="16" height="42" rx="7" fill="#3c4356"/><rect x="204" y="96" width="16" height="42" rx="7" fill="#3c4356"/>
+<rect x="104" y="108" width="104" height="30" rx="6" fill="#3b4252"/><path d="M156 108V138" stroke="#00000040"/>
+<rect x="120" y="146" width="72" height="9" rx="2" fill="#2a1d12"/><path d="M124 155V165M188 155V165" stroke="#2a1d12" strokeWidth="3"/>
+<path d="M64 70V138" stroke="#222" strokeWidth="2.5"/><path d="M54 70L74 70L70 54L58 54Z" fill="#e8cf8a"/><ellipse cx="64" cy="140" rx="9" ry="2.5" fill="#222"/>
+<rect x="244" y="34" width="66" height="112" fill="#3a2410"/><rect x="249" y="39" width="56" height="107" fill="#8a5a33"/>
+<path d="M255 48h18v34h-18zM281 48h18v34h-18zM255 92h18v40h-18zM281 92h18v40h-18z" fill="#00000022"/><circle cx="257" cy="96" r="3" fill="#d9b44a"/></g>`;
+const Portao=()=>html`<g>
+<defs><linearGradient id="ps" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#17213f"/><stop offset="1" stopColor="#5d6b93"/></linearGradient><radialGradient id="pg"><stop offset="0" stopColor="#fff3c0" stopOpacity=".9"/><stop offset="1" stopColor="#fff3c0" stopOpacity="0"/></radialGradient></defs>
+<rect width="320" height="180" fill="url(#ps)"/><rect y="22" width="320" height="82" fill="#8a8277"/>
+<rect x="14" y="36" width="34" height="26" fill="#2c3550"/><rect x="270" y="36" width="34" height="26" fill="#2c3550"/>
+<ellipse cx="20" cy="128" rx="26" ry="18" fill="#2b5a2c"/>
+<rect x="64" y="30" width="18" height="98" fill="#9d968a"/><rect x="238" y="30" width="18" height="98" fill="#9d968a"/><rect x="60" y="26" width="26" height="6" fill="#7e776c"/><rect x="234" y="26" width="26" height="6" fill="#7e776c"/>
+<rect x="88" y="44" width="148" height="4" fill="#15181f"/><rect x="88" y="118" width="148" height="4" fill="#15181f"/>
+${Array.from({length:16},(_,i)=>html`<rect key=${i} x=${92+i*9} y="48" width="2.5" height="70" fill="#15181f"/>`)}
+<rect x="152" y="78" width="8" height="12" fill="#999"/><rect x="66" y="60" width="14" height="10" fill="#eee"/><text x="73" y="68" fontSize="6" textAnchor="middle" fill="#222">142</text>
+<path d="M0 128H320V152H0Z" fill="#a8a49b"/><rect y="150" width="320" height="3" fill="#6f6c66"/><rect y="153" width="320" height="27" fill="#34373e"/><path d="M10 168H310" stroke="#d8d29a" strokeWidth="2" strokeDasharray="22 16"/>
+<circle cx="265" cy="32" r="42" fill="url(#pg)"/><rect x="282" y="24" width="6" height="124" fill="#2a2d33"/><rect x="262" y="22" width="26" height="4" fill="#2a2d33"/><rect x="258" y="24" width="14" height="5" fill="#555"/></g>`;
+const Garagem=()=>html`<g><rect width="320" height="180" fill="#5a5e66"/><rect y="118" width="320" height="62" fill="#3b3e43"/><path d="M0 140H320M0 162H320" stroke="#0003"/><rect x="24" y="20" width="176" height="100" fill="#7c828b"/><path d="M24 40H200M24 60H200M24 80H200M24 100H200" stroke="#0004" strokeWidth="2"/><rect x="52" y="90" width="120" height="30" rx="9" fill="#1f3a5f"/><path d="M72 90L84 72H140L154 90Z" fill="#2a4d7c"/><path d="M88 74H112V88H80ZM116 74H138L148 88H116Z" fill="#8fb3dc"/><circle cx="80" cy="120" r="10" fill="#111"/><circle cx="146" cy="120" r="10" fill="#111"/><rect x="222" y="28" width="82" height="92" fill="#6b4a2a"/><path d="M222 58H304M222 88H304" stroke="#0006" strokeWidth="3"/><rect x="230" y="38" width="22" height="18" fill="#c9a24a"/><rect x="262" y="66" width="30" height="20" fill="#9a6a3a"/><rect x="236" y="96" width="26" height="22" fill="#4a6a8a"/><rect x="90" y="4" width="40" height="5" fill="#f1f1c8"/></g>`;
+const Corredor=()=>html`<g><rect width="320" height="180" fill="#8c8478"/><path d="M0 0H320L210 55H110Z" fill="#b8b0a3"/><path d="M0 180L110 110H210L320 180Z" fill="#5a4636"/><path d="M0 0L110 55V110L0 180Z" fill="#9a9185"/><path d="M320 0L210 55V110L320 180Z" fill="#756d62"/><rect x="110" y="55" width="100" height="55" fill="#a59c8f"/><rect x="142" y="64" width="36" height="46" fill="#6a4528"/><circle cx="173" cy="88" r="2" fill="#d9b44a"/><rect x="146" y="6" width="28" height="6" fill="#f4f0c8"/><path d="M30 60L80 80V115L30 125Z" fill="#6b5a45"/><path d="M290 60L240 80V115L290 125Z" fill="#6b5a45"/><path d="M130 180L150 118H170L190 180Z" fill="#00000026"/></g>`;
+const Quarto=()=>html`<g><rect width="320" height="180" fill="#c8d4e6"/><rect y="124" width="320" height="56" fill="#a8896a"/><rect x="230" y="22" width="64" height="58" fill="#eef"/><rect x="235" y="27" width="54" height="48" fill="#1c2a50"/><circle cx="270" cy="42" r="8" fill="#f6f1c8"/><ellipse cx="150" cy="158" rx="82" ry="14" fill="#e7b7b7" opacity=".8"/><rect x="102" y="82" width="112" height="46" fill="#f3ead8"/><rect x="102" y="70" width="112" height="60" fill="none" stroke="#c9b48e" strokeWidth="3"/>${Array.from({length:12},(_,i)=>html`<rect key=${i} x=${108+i*9} y="70" width="2.5" height="60" fill="#c9b48e"/>`)}<path d="M158 0V30" stroke="#888"/><circle cx="144" cy="40" r="6" fill="#f4a"/><circle cx="158" cy="44" r="6" fill="#4af"/><circle cx="172" cy="40" r="6" fill="#fd4"/><circle cx="60" cy="140" r="12" fill="#a8744a"/><circle cx="60" cy="126" r="8" fill="#a8744a"/><rect x="30" y="30" width="30" height="24" fill="#fff" opacity=".6"/></g>`;
+const Gourmet=()=>html`<g><rect width="320" height="180" fill="#8c5a44"/><path d="M0 30H320M0 54H320M0 78H320M0 102H320M30 6V30M80 30V54M20 54V78M70 78V102" stroke="#0004" strokeWidth="1.5"/><rect width="320" height="14" fill="#4a3320"/><rect y="122" width="320" height="58" fill="#7c7468"/><path d="M0 142H320M0 162H320" stroke="#0003"/><rect x="210" y="86" width="86" height="40" fill="#2c2c30"/><rect x="204" y="80" width="98" height="8" fill="#444"/><rect x="236" y="40" width="26" height="42" fill="#5a3a2c"/><ellipse cx="226" cy="94" rx="7" ry="5" fill="#f90"/><ellipse cx="250" cy="94" rx="7" ry="5" fill="#fb3"/><rect x="50" y="98" width="110" height="9" fill="#a87a4a"/><path d="M60 107V146M150 107V146" stroke="#6b4a2a" strokeWidth="5"/><rect x="40" y="112" width="22" height="26" fill="#3a3a44"/><rect x="152" y="112" width="22" height="26" fill="#3a3a44"/><path d="M0 24Q80 44 160 24T320 24" stroke="#222" fill="none"/>${[20,70,120,170,220,270].map(x=>html`<circle key=${x} cx=${x} cy="34" r="3" fill="#ffe08a"/>`)}</g>`;
+const Varanda=()=>html`<g><rect width="320" height="180" fill="#2a3a66"/><circle cx="260" cy="30" r="12" fill="#f3efc8"/><path d="M0 100V70H20V50H40V90H60V60H84V96H110V74H130V100H160V54H182V88H210V68H232V100H260V78H284V92H320V100Z" fill="#161d38"/><rect y="104" width="320" height="76" fill="#6e665c"/><rect y="96" width="320" height="6" fill="#d8d4cc"/><rect y="120" width="320" height="5" fill="#d8d4cc"/>${Array.from({length:21},(_,i)=>html`<rect key=${i} x=${6+i*15} y="102" width="3" height="18" fill="#d8d4cc"/>`)}<rect x="20" y="132" width="26" height="22" fill="#8a4a30"/><circle cx="33" cy="124" r="14" fill="#2f7a3a"/><rect x="270" y="132" width="26" height="22" fill="#8a4a30"/><circle cx="283" cy="122" r="13" fill="#3a8a3a"/><rect x="110" y="126" width="90" height="10" rx="3" fill="#7a5a3a"/><rect x="116" y="110" width="78" height="16" rx="4" fill="#8a6a4a"/><path d="M120 136V158M190 136V158" stroke="#5a3a22" strokeWidth="4"/></g>`;
+const SCENE={quintal:Quintal,sala:Sala,portao:Portao,garagem:Garagem,corredor:Corredor,quarto:Quarto,gourmet:Gourmet,varanda:Varanda};
+const Human=({b:[x,y,w,h]})=>{const s=(h-6)/60,tx=x+w/2-10*s;return html`<g transform=${'translate('+tx+' '+(y+4)+') scale('+s+')'} fill="#0d1014"><circle cx="10" cy="7" r="7"/><rect x="2" y="15" width="16" height="26" rx="5"/><rect x="-2" y="16" width="4" height="20" rx="2"/><rect x="18" y="16" width="4" height="20" rx="2"/><rect x="3" y="41" width="6" height="19" rx="2"/><rect x="11" y="41" width="6" height="19" rx="2"/></g>`};
+const Pet=({b:[x,y,w,h]})=>{const s=(w-10)/50;return html`<g transform=${'translate('+(x+5)+' '+(y+h-30*s)+') scale('+s+')'} fill="#c8a06a"><ellipse cx="25" cy="12" rx="17" ry="8"/><circle cx="46" cy="8" r="6"/><path d="M44 3L47 -2L50 3Z"/><rect x="11" y="17" width="3.5" height="11"/><rect x="19" y="17" width="3.5" height="11"/><rect x="31" y="17" width="3.5" height="11"/><rect x="38" y="17" width="3.5" height="11"/><path d="M9 8Q1 0 4 -3" stroke="#c8a06a" strokeWidth="3" fill="none"/></g>`};
+const Box=({b:[x,y,w,h],t,ai})=>{const pet=t==='pet',c=pet?(ai==='total'?'#fbbf24':'#bef264'):'#ef4444',l=pet?(ai==='total'?'IA: Pet (98%) - Monitorado':'IA: Pet (98%) - Ignorado'):'IA: Humano Não Identificado (96%) - ALERTA',lw=l.length*4.7+8,lx=Math.min(x,316-lw),ly=y>14?y-12:y+h+2;
+  return html`<g className=${pet?'':'animate-pulse'}><rect x=${x} y=${y} width=${w} height=${h} fill=${c} fillOpacity=".1" stroke=${c} strokeWidth="1.8" strokeDasharray=${pet?'5 3':'none'}/><rect x=${lx} y=${ly} width=${lw} height="11" fill=${c}/><text x=${lx+4} y=${ly+8} fontSize="7.5" fontWeight="700" fontFamily="monospace" fill=${pet?'#1a2e05':'#fff'}>${l}</text></g>`};
+const ARTIFACT=/^https?:$/.test(location.protocol)&&!/claude\.ai$/.test(location.hostname)?location.origin+location.pathname:'https://claude.ai/artifact/7TpoCQjb1eEX9JEn9xuaFo';
+const PID=c=>'sentinelmesh-'+c.toLowerCase();
+const STAT={init:'Registrando código...',wait:'Aguardando pareamento...',conn:'Conectando P2P...',ok:'Celular Conectado!',fail:'Falha na conexão P2P',cont:'Modo Contingência ativo'};
+const grab=(vd,label,ir,maxW=800,q=.85)=>{if(!vd||!vd.videoWidth)return null;const s=Math.min(1,maxW/vd.videoWidth),o=document.createElement('canvas');o.width=Math.round(vd.videoWidth*s);o.height=Math.round(vd.videoHeight*s);const g=o.getContext('2d');if(ir)g.filter=IRF;g.drawImage(vd,0,0,o.width,o.height);g.filter='none';const f=Math.max(11,o.width/42);g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,o.height-f*2,o.width,f*2);g.fillStyle='#fff';g.font=f+'px monospace';g.fillText('REC · '+label+' · '+new Date().toLocaleString('pt-BR'),f/2,o.height-f*.6);return o.toDataURL('image/jpeg',q)};
+function QR({text}){const r=useRef();useEffect(()=>{if(!r.current)return;r.current.innerHTML='';if(typeof QRCode!=='undefined')new QRCode(r.current,{text,width:150,height:150,colorDark:'#0b1530',colorLight:'#ffffff'})},[text]);return html`<div ref=${r} className="p-2 bg-white rounded-xl inline-block min-w-[166px] min-h-[166px]"/>`}
+function MobileCam({mob,ir,vref,simRef}){
+  const {stream,frame,mode,status,rtt}=mob,sim=!stream&&!frame&&mode==='cont';
+  useEffect(()=>{if(vref.current)vref.current.srcObject=stream||null},[stream,sim,frame]);
+  if(sim)return html`<${LiveCam} capRef=${simRef} facing="user" ir=${ir} label="Câmera Móvel (simulada)" onStatus=${()=>{}} forceDemo=${true}/>`;
+  return html`<div className="relative aspect-video rounded-xl overflow-hidden border-2 border-violet-400 bg-black font-mono text-white text-[9px] select-none">
+    <div className=${'absolute inset-0 '+(ir?'ir':'day')}>${frame&&!stream?html`<img src=${frame} className="w-full h-full object-cover"/>`:html`<video ref=${vref} playsInline muted autoPlay className="w-full h-full object-cover"/>`}</div>
+    <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
+    ${!stream&&!frame&&html`<div className="absolute inset-0 grid place-items-center text-xs text-violet-200 bg-black/70 text-center p-4 animate-pulse">${STAT[status]}</div>`}
+    <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="font-bold"><span className="text-red-500 animate-pulse">● ${stream?'TRANSMISSÃO P2P AO VIVO':'CONTINGÊNCIA · FRAMES'}</span></div><div>Câmera Móvel (Celular Conectado)</div><div className="opacity-80">${rtt!=null?'Latência '+rtt+' ms':'Latência --'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
+    <div className="absolute bottom-1.5 left-2 text-emerald-300 flex items-center gap-1"><${Icon} n="eye" s=${11}/>IA Ativa: Monitorando</div></div>`;
+}
+function PhoneCam({code0,onExit}){
+  const [code,setCode]=useState(code0.toUpperCase()),[facing,setFacing]=useState('environment'),[st,setSt]=useState('idle'),[msg,setMsg]=useState(''),[cont,setCont]=useState(false),[last,setLast]=useState('');
+  const vr=useRef(),R=useRef({});
+  const stop=()=>{const r=R.current;clearInterval(r.fi);if(r.stream)r.stream.getTracks().forEach(t=>t.stop());if(r.peer){try{r.peer.destroy()}catch(e){}}if(r.bc)r.bc.close();R.current={}};
+  useEffect(()=>()=>stop(),[]);
+  const reply=m=>{const r=R.current;if(r.dc&&r.dc.open)r.dc.send(m);if(r.bc)r.bc.postMessage(m)};
+  const shot=t=>{const s=grab(vr.current,'Câmera Móvel (celular)',false,800,.7);if(!s){setLast('Vídeo ainda não está pronto');return}reply({t,src:s});setLast(t==='alert'?'🚨 Alerta enviado às '+new Date().toLocaleTimeString('pt-BR'):'📸 Foto enviada às '+new Date().toLocaleTimeString('pt-BR'))};
+  const onMsg=m=>{if(!m)return;if(m.t==='ping')reply({t:'pong',ts:m.ts});if(m.t==='snap')shot('photo')};
+  const start=async(f)=>{
+    stop();setSt('cam');setMsg('');
+    let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:f},audio:false})}catch(e){setSt('fail');setMsg('Não foi possível abrir a câmera ('+((e&&e.name)||'erro')+'). Verifique a permissão e use HTTPS.');return}
+    R.current.stream=stream;vr.current.srcObject=stream;try{await vr.current.play()}catch(e){}
+    if(cont&&window.BroadcastChannel){const bc=new BroadcastChannel('sentinelmesh-cam');bc.onmessage=e=>onMsg(e.data);R.current.bc=bc;R.current.fi=setInterval(()=>{const s=grab(vr.current,'Câmera Móvel',false,320,.5);if(s)bc.postMessage({t:'frame',src:s})},500);setSt('ok');setMsg('Contingência: frames via BroadcastChannel (mesmo navegador).');return}
+    if(typeof Peer==='undefined'){setSt('fail');setMsg('PeerJS não carregou.');return}
+    setSt('conn');const id=PID(code.trim()),p=new Peer();R.current.peer=p;
+    const to=setTimeout(()=>{if(R.current.peer===p&&!R.current.ok){setSt('fail');setMsg('Sem resposta da Central ou sinalização bloqueada. Tente o modo contingência.')}},10000);
+    p.on('error',e=>{clearTimeout(to);setSt('fail');setMsg('Erro P2P ('+e.type+'). Confira o código e a rede.')});
+    p.on('open',()=>{p.call(id,stream);const c=p.connect(id,{reliable:true});R.current.dc=c;c.on('open',()=>{R.current.ok=true;clearTimeout(to);setSt('ok');setMsg('')});c.on('data',onMsg);c.on('close',()=>{setSt('fail');setMsg('A Central desconectou.')})});
+  };
+  const live=st==='ok'||st==='conn'||st==='cam';
+  const SS={idle:'Pronto para conectar',cam:'Abrindo câmera...',conn:'Conectando P2P...',ok:'Conectado e transmitindo!',fail:'Falha na conexão'};
+  return html`<div className="min-h-screen p-4 max-w-md mx-auto space-y-4">
+    <div className="flex items-center justify-between"><div><div className="font-bold text-lg">SentinelMesh · Câmera</div><div className="text-xs text-slate-400">Dispositivo câmera (celular)</div></div><button onClick=${()=>{stop();onExit()}} className="text-xs text-slate-400 underline">Voltar à Central</button></div>
+    <div className="relative aspect-video rounded-2xl overflow-hidden border-2 border-cyan-400 bg-black"><video ref=${vr} playsInline muted autoPlay className="w-full h-full object-cover"/>${!live&&html`<div className="absolute inset-0 grid place-items-center text-sm text-slate-400">Câmera desligada</div>`}${st==='ok'&&html`<div className="absolute top-2 left-2 text-[11px] font-mono text-red-500 animate-pulse">● TRANSMITINDO</div>`}</div>
+    <div className=${'rounded-xl border px-3 py-2 text-sm '+(st==='ok'?'border-emerald-500 text-emerald-300':st==='fail'?'border-red-500 text-red-300':'border-slate-600 text-slate-300')}>${SS[st]}${msg?' · '+msg:''}</div>
+    ${!live||st==='fail'?html`<div className="space-y-3"><input value=${code} onChange=${e=>setCode(e.target.value.toUpperCase())} placeholder="TCC-0000" className="w-full bg-slate-800 border border-slate-600 rounded-xl px-4 py-3 text-2xl tracking-widest text-center outline-none"/><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked=${cont} onChange=${e=>setCont(e.target.checked)}/>⚡ Modo contingência (BroadcastChannel, mesmo navegador)</label><button onClick=${()=>start(facing)} className="w-full py-4 rounded-2xl bg-emerald-500 text-slate-900 font-bold text-lg">Conectar e transmitir</button></div>`:html`<div className="space-y-3"><button onClick=${()=>shot('alert')} className="w-full py-7 rounded-2xl bg-red-600 font-bold text-lg ring">🚨 SIMULAR INTRUSÃO / ENVIAR ALERTA</button><button onClick=${()=>shot('photo')} className="w-full py-4 rounded-2xl bg-slate-700 font-bold">📸 ENVIAR FOTO</button><div className="grid grid-cols-2 gap-2"><button onClick=${()=>{const f=facing==='user'?'environment':'user';setFacing(f);start(f)}} className="py-2.5 rounded-xl border border-slate-600 text-sm">Trocar câmera</button><button onClick=${()=>{stop();setSt('idle')}} className="py-2.5 rounded-xl border border-slate-600 text-sm">Encerrar</button></div>${last&&html`<div className="text-center text-sm text-emerald-300">${last}</div>`}</div>`}
+  </div>`;
+}
+function Root(){
+  const [cm,setCm]=useState(/^#cam-/.test(location.hash)),[code0]=useState(()=>{const m=location.hash.match(/^#cam-([A-Za-z0-9-]+)/);return m?m[1]:''});
+  return cm?html`<${PhoneCam} code0=${code0} onExit=${()=>setCm(false)}/>`:html`<${App} goCam=${()=>setCm(true)}/>`;
+}
+const IRF='grayscale(1) sepia(1) hue-rotate(75deg) saturate(3) brightness(1.15) contrast(1.15)';
+function LiveCam({capRef,facing,ir,label,onStatus,forceDemo}){
+  const v=useRef(),c=useRef(),[mode,setMode]=useState('init'),[msg,setMsg]=useState('');
+  useEffect(()=>{
+    let st=null,dead=false;setMode('init');if(forceDemo){setMode('demo');onStatus('demo');setMsg('Feed simulado em modo contingência.');return}
+    (async()=>{
+      try{
+        if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('API de câmera indisponível neste ambiente');
+        st=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:false});
+        if(dead){st.getTracks().forEach(t=>t.stop());return}
+        v.current.srcObject=st;try{await v.current.play()}catch(e){}
+        setMode('live');onStatus('live');
+      }catch(e){if(!dead){setMode('demo');onStatus('demo');setMsg(e&&e.name==='NotAllowedError'?'Permissão da câmera negada ou bloqueada pelo ambiente de preview.':e&&e.name==='NotFoundError'?'Nenhuma câmera encontrada neste dispositivo.':'Câmera indisponível: '+((e&&e.message)||'erro')+'.')}}
+    })();
+    return()=>{dead=true;if(st)st.getTracks().forEach(t=>t.stop())};
+  },[facing]);
+  useEffect(()=>{
+    if(mode!=='demo'||!c.current)return;
+    const g=c.current.getContext('2d');let raf;
+    const draw=t=>{const W=640,H=360,gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#46506a');gr.addColorStop(1,'#1d2230');g.fillStyle=gr;g.fillRect(0,0,W,H);g.fillStyle='#2b3248';g.fillRect(0,250,W,110);g.fillStyle='#8fb3dc';g.fillRect(60,50,150,110);g.strokeStyle='#e6dfd0';g.lineWidth=6;g.strokeRect(60,50,150,110);const x=320+Math.sin(t/1400)*200;g.fillStyle='#0d1014';g.beginPath();g.arc(x,150,22,0,7);g.fill();g.fillRect(x-28,176,56,100);g.fillRect(x-24,276,18,70);g.fillRect(x+6,276,18,70);g.fillStyle='#ffffff55';g.font='20px monospace';g.fillText('FEED DE DEMONSTRAÇÃO',20,340);raf=requestAnimationFrame(draw)};
+    raf=requestAnimationFrame(draw);return()=>cancelAnimationFrame(raf);
+  },[mode]);
+  useEffect(()=>()=>{capRef.current=null},[]);
+  capRef.current=()=>{
+    const o=document.createElement('canvas');let g;
+    if(mode==='live'&&v.current&&v.current.videoWidth){o.width=v.current.videoWidth;o.height=v.current.videoHeight;g=o.getContext('2d');if(ir)g.filter=IRF;g.drawImage(v.current,0,0)}
+    else if(mode==='demo'&&c.current){o.width=640;o.height=360;g=o.getContext('2d');if(ir)g.filter=IRF;g.drawImage(c.current,0,0)}
+    else return null;
+    g.filter='none';const f=Math.max(12,o.width/42);g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,o.height-f*2,o.width,f*2);g.fillStyle='#fff';g.font=f+'px monospace';g.fillText('REC · '+label+' · '+new Date().toLocaleString('pt-BR'),f/2,o.height-f*.6);
+    return {src:o.toDataURL('image/jpeg',.85),label};
+  };
+  return html`<div className="relative aspect-video rounded-xl overflow-hidden border-2 border-cyan-400 bg-black font-mono select-none text-white text-[9px]">
+    <div className=${'absolute inset-0 '+(ir?'ir':'day')}><video ref=${v} playsInline muted autoPlay className=${'w-full h-full object-cover '+(mode==='live'?'':'hidden')}/><canvas ref=${c} width="640" height="360" className=${'w-full h-full object-cover '+(mode==='demo'?'':'hidden')}/></div>
+    <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
+    ${mode==='init'&&html`<div className="absolute inset-0 grid place-items-center text-xs text-cyan-200 bg-black/60 animate-pulse">Solicitando permissão da câmera...</div>`}
+    <div className="absolute top-1.5 left-2 right-2 flex justify-between" style=${{textShadow:'0 0 3px #000'}}><div><div className="flex items-center gap-1.5 font-bold"><span className="text-red-500 animate-pulse">● REC AO VIVO</span></div><div>${label}</div><div className="opacity-80">WebRTC • ${mode==='live'?'câmera real':'modo demo'}${ir?' • IR':''}</div></div><div className="text-right"><${Clock}/></div></div>
+    ${mode==='demo'&&!forceDemo&&html`<div className="absolute bottom-6 inset-x-2 leading-tight bg-amber-500/25 border border-amber-400 text-amber-100 rounded px-2 py-1">${msg} Mantendo modo demonstração. Para usar a câmera real, abra o link em uma nova aba e permita o acesso.</div>`}
+    <div className="absolute bottom-1.5 left-2 text-emerald-300 flex items-center gap-1"><${Icon} n="eye" s=${11}/>IA Ativa: Monitorando</div>
+  </div>`;
+}
+function Clock(){const [d,setD]=useState(new Date());useEffect(()=>{const i=setInterval(()=>setD(new Date()),1000);return()=>clearInterval(i)},[]);return html`<span className="tabular-nums">${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR')}</span>`}
+function Cam({cam,det,ir,big,onClick,extra}){
+  const {scene,name,ai,off}=cam,S=SCENE[scene],B=({...BOXD,...BOX[scene]})[det],fs=big?'text-sm':'text-[9px]';
+  if(off)return html`<div onClick=${onClick} className=${'relative aspect-video rounded-xl border-2 border-slate-700 bg-black grid place-items-center font-mono '+(onClick?'cursor-pointer':'')}><div className="text-center text-slate-500"><div className=${big?'text-lg':'text-[11px]'}>${name}</div><div className=${(big?'text-sm':'text-[10px'+']')+' mt-1'}>CÂMERA DESATIVADA</div></div></div>`;
+  return html`<div onClick=${onClick} className=${'relative aspect-video rounded-xl overflow-hidden border-2 bg-black font-mono select-none '+(onClick?'cursor-pointer ':'')+(det==='human'?'border-red-500':'border-slate-700')}>
+    <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" className=${'absolute inset-0 w-full h-full '+(ir?'ir':'day')}><${S}/>${B&&det==='pet'&&html`<${Pet} b=${B}/>`}${B&&det==='human'&&html`<${Human} b=${B}/>`}</svg>
+    <div className="absolute inset-0 scan"/><div className="absolute inset-0 vig"/><div className="sweep"/>
+    <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full">${B&&html`<${Box} b=${B} t=${det} ai=${ai}/>`}</svg>
+    <div className=${'absolute top-1.5 left-2 right-2 flex justify-between text-white '+fs} style=${{textShadow:'0 0 3px #000'}}>
+      <div><div className="flex items-center gap-1.5 font-bold"><span className="text-red-500 animate-pulse">● REC</span><span>${name}</span></div><div className="opacity-80">1080p • 30fps${ir?' • IR':''}</div></div>
+      <div className="text-right"><${Clock}/></div></div>
+    <div className=${'absolute bottom-1.5 left-2 text-emerald-300 flex items-center gap-1 '+fs}><${Icon} n="eye" s=${big?14:11}/>IA Ativa: ${AIL[ai]}</div>
+    ${extra}
+  </div>`;
+}
+
+function App({goCam}){
+  const [mode,setMode]=useState('total'),[co,setCo]=useState(false),[count,setCount]=useState(null),[alarm,setAlarm]=useState(false),[comm,setComm]=useState(false);
+  const [nb,setNb]=useState(NB0),[chat,setChat]=useState([]),[tab,setTab]=useState('ctrl'),[ev,setEv]=useState(SEED),[hid,setHid]=useState([]);
+  const [toasts,setToasts]=useState([]),[ir,setIr]=useState(true),[focus,setFocus]=useState(null),[cams,setCams]=useState(CAMS0),[add,setAdd]=useState(null),[pair,setPair]=useState(null),[tgt,setTgt]=useState('quintal'),[live,setLive]=useState(false),[facing,setFacing]=useState('user'),[lir,setLir]=useState(false),[lmode,setLmode]=useState('init'),[evid,setEvid]=useState([]),[flash,setFlash]=useState(0),[nbPhoto,setNbPhoto]=useState(null),[zoom,setZoom]=useState(null),[mob,setMob]=useState(null),[pm,setPm]=useState(null),[base,setBase]=useState(ARTIFACT),[det,setDet]=useState({}),[ign,setIgn]=useState(1),[msg,setMsg]=useState('');
+  const T=useRef([]),R=useRef({}),capRef=useRef(null),mvRef=useRef(null),simRef=useRef(null),peerRef=useRef(null),dcRef=useRef(null),bcRef=useRef(null),pingRef=useRef(null),H=useRef({});R.current={mode,count,alarm,comm};
+  const later=(f,ms)=>T.current.push(setTimeout(f,ms));
+  const log=(x,k,img)=>setEv(e=>[{id:Math.random(),t:now(),x,k,img},...e]);
+  const hlog=x=>setHid(h=>[{id:Math.random(),t:now(),x},...h]);
+  const toast=(x,k='ok')=>{const id=Math.random();setToasts(t=>[...t,{id,x,k}]);later(()=>setToasts(t=>t.filter(a=>a.id!==id)),3500)};
+  const say=(from,text,me)=>setChat(c=>[...c,{id:Math.random(),from,text,me}]);
+  const nbSt=(id,st)=>setNb(a=>a.map(n=>n.id===id?{...n,st}:n));
+
+  const setArm=m=>{
+    setCount(null);setCo(false);
+    if(R.current.alarm)setAlarm(false);
+    setDet(d=>({...d,sala:null}));setMode(m);
+    log(m==='off'?'Alarme desarmado por Maria':'Alarme armado por Maria ('+LBL[m]+')','ok');
+    toast(m==='off'?'Sistema desarmado':LBL[m]+' ativado',m==='off'?'warn':'ok');
+  };
+  const coercion=()=>{
+    setCount(null);setCo(true);setMode('off');setDet(d=>({...d,sala:null}));
+    log('Alarme desarmado por Maria','ok');toast('Sistema desarmado','warn');
+    hlog('DESARME SOB COAÇÃO: alerta crítico enviado à central e à rede, sem sirene e sem aviso na tela');
+  };
+  const activate=why=>{
+    if(R.current.comm)return;R.current.comm=true;
+    setComm(true);setTab('rede');setNb(a=>a.map(n=>({...n,st:'alert'})));
+    log(why+' — alerta silencioso enviado a 3 vizinhos verificados (raio 200 m)','crit');
+    toast('Rede Solidária ativada (raio 200 m)','crit');
+    say('Sistema','Alerta silencioso enviado. Câmera externa liberada temporariamente aos vizinhos.');
+    later(()=>{nbSt(1,'cam');log('Vizinho João visualizou a câmera externa','net');say('João (nº 14)','Estou vendo o portão pela câmera. Ligando para o 190.');toast('Vizinho João visualizou a câmera externa','net')},1800);
+    later(()=>{nbSt(2,'ok');log('Portaria Rua B acionada','net');say('Portaria Rua B','Vigilante a caminho da residência. Viatura avisada.');toast('Portaria Rua B acionada','net')},3800);
+  };
+  const trigger=()=>{
+    setAlarm(true);setDet(d=>({...d,sala:'human'}));
+    log('SIRENE DISPARADA: Humano não identificado (96%) na Sala','crit');toast('ALARME CRÍTICO: intrusão confirmada','crit');
+    later(()=>activate('Invasão confirmada'),2500);
+  };
+  const detect=(id,t)=>{
+    const c=cams.find(x=>x.id===id);
+    if(!c){toast('Câmera não cadastrada','warn');return}
+    if(c.off){log('Evento ignorado: câmera '+c.name+' desativada','warn');toast(c.name+' está desativada','warn');return}
+    setTab('cam');
+    if(t==='pet'){
+      if(c.ai==='human'){log('IA ('+c.name+'): movimento de pet descartado pelo filtro "Apenas Humanos"','ai');toast('Filtro IA: pet descartado em '+c.name,'ok');return}
+      setDet(d=>({...d,[id]:'pet'}));
+      if(c.ai==='total'){log('IA ('+c.name+'): Pet 98%. Monitoramento total: movimento registrado','warn');toast('Movimento de pet registrado em '+c.name,'warn')}
+      else{setIgn(n=>n+1);log('IA classificou movimento em '+c.name+': Pet 98% (cão/gato). Ignorado, sirene não disparada','ai');toast('IA: Pet detectado (98%). Nenhum alarme disparado','ok')}
+      later(()=>setDet(d=>({...d,[id]:null})),4000);
+    }else{
+      setDet(d=>({...d,[id]:'human'}));log('IA: Humano Não Identificado (96%) em '+c.name+' — ALERTA','crit');toast('ALERTA: humano não identificado em '+c.name,'crit');
+      later(()=>setDet(d=>({...d,[id]:null})),8000);
+    }
+  };
+  const pet=()=>detect('quintal','pet');
+  const toggleCam=c=>{setCams(a=>a.map(x=>x.id===c.id?{...x,off:!x.off}:x));setDet(d=>({...d,[c.id]:null}));log('Câmera '+c.name+(c.off?' reativada':' desativada temporariamente'),c.off?'ok':'warn');toast(c.name+(c.off?' reativada':' desativada'),c.off?'ok':'warn')};
+  const removeCam=c=>{setCams(a=>a.filter(x=>x.id!==c.id));log('Câmera '+c.name+' removida do sistema','warn');toast(c.name+' removida','warn')};
+  const confirmAdd=()=>{
+    const f=add;if(!f.name.trim()){toast('Informe o nome ou ambiente','warn');return}
+    setPair(0);later(()=>setPair(1),500);later(()=>setPair(2),1000);
+    later(()=>{const c={id:'c'+Date.now(),name:f.name.trim(),scene:f.scene,proto:f.proto,ai:f.ai,off:false};setCams(a=>[...a,c]);setPair(null);setAdd(null);log('Nova câmera pareada: '+c.name+' ('+c.proto+')','ok');toast(c.name+' adicionada e online','ok')},1500);
+  };
+  const breakIn=()=>{
+    const r=R.current;
+    if(r.alarm||r.count!==null){toast('Já existe um evento crítico em andamento','warn');return}
+    if(r.mode==='off'){log('Porta da Sala aberta com sistema desarmado. Evento registrado, sem disparo','warn');toast('Sistema desarmado: apenas registrado','warn');return}
+    setDet(d=>({...d,sala:'human'}));setCount(15);setTab('cam');
+    log('Porta da Sala violada. Contagem de 15 s para desarme iniciada','warn');toast('Arrombamento na Porta da Sala! 15 s para desarmar','warn');
+  };
+  const gate=()=>detect('portao','human');
+  const upd=p=>setMob(m=>m?{...m,...p}:m);
+  const addEv=(src,cam,al)=>{setFlash(n=>n+1);const d=new Date();setEvid(e=>[{id:Math.random(),src,cam,d:d.toLocaleDateString('pt-BR'),t:d.toLocaleTimeString('pt-BR'),al},...e])};
+  const fireAlert=(src,cam)=>{addEv(src,cam,true);setAlarm(true);setCount(null);log('ALERTA CRÍTICO enviado remotamente: '+cam+'. Foto anexada','crit',src);toast('ALERTA CRÍTICO recebido do celular','crit');later(()=>{activate('Alerta remoto do celular');setNbPhoto({src,cam,t:now()})},900)};
+  const onCmd=m=>{
+    if(!m||!m.t)return;
+    if(m.t==='pong'){upd({rtt:Date.now()-m.ts});return}
+    if(m.t==='frame'){upd({frame:m.src,status:'ok'});return}
+    if(m.t==='photo'){addEv(m.src,'Câmera Móvel (celular)',false);log('Foto remota recebida do celular','ai',m.src);toast('Foto do celular salva em Evidências','ok');return}
+    if(m.t==='alert'){const s=grab(mvRef.current,'Câmera Móvel (celular)',ir)||m.src;if(s)fireAlert(s,'Câmera Móvel (celular)')}
+  };
+  H.current.cmd=onCmd;
+  const stopMob=()=>{clearInterval(pingRef.current);if(peerRef.current){try{peerRef.current.destroy()}catch(e){}peerRef.current=null}if(bcRef.current){bcRef.current.close();bcRef.current=null}dcRef.current=null;setMob(null);setPm(null)};
+  const startCentral=()=>{
+    stopMob();const code='TCC-'+(1000+Math.floor(Math.random()*9000));
+    setMob({code,status:'init',mode:'p2p',stream:null,frame:null,rtt:null,msg:''});setPm('pair');
+    if(typeof Peer==='undefined'){upd({status:'fail',msg:'PeerJS não carregou (rede ou bloqueio de CDN).'});return}
+    let ok=false;const p=new Peer(PID(code));peerRef.current=p;
+    const to=setTimeout(()=>{if(!ok)upd({status:'fail',msg:'Servidor de sinalização inacessível (firewall ou política da página). Use o Modo Contingência.'})},8000);
+    p.on('open',()=>{ok=true;clearTimeout(to);upd({status:'wait'})});
+    p.on('error',e=>{ok=true;clearTimeout(to);upd({status:'fail',msg:'Erro P2P ('+e.type+'). Use o Modo Contingência.'})});
+    p.on('call',call=>{upd({status:'conn'});call.answer();call.on('stream',s=>{upd({status:'ok',stream:s,mode:'p2p'});log('Celular conectado como câmera móvel (P2P)','ok');toast('Celular Conectado!','ok');setPm(x=>x==='pair'?null:x);setTab('cam')});call.on('close',()=>{upd({status:'wait',stream:null});toast('Celular desconectado','warn')})});
+    p.on('connection',c=>{dcRef.current=c;c.on('data',m=>H.current.cmd(m));c.on('close',()=>{dcRef.current=null})});
+    pingRef.current=setInterval(()=>{const c=dcRef.current;if(c&&c.open)c.send({t:'ping',ts:Date.now()})},2000);
+  };
+  const startCont=()=>{
+    const code='TCC-'+(1000+Math.floor(Math.random()*9000));
+    setMob(m=>({code,rtt:null,frame:null,stream:null,msg:'',...(m||{}),status:m&&m.status==='ok'?'ok':'cont',mode:'cont'}));
+    if(!bcRef.current&&window.BroadcastChannel){const bc=new BroadcastChannel('sentinelmesh-cam');bc.onmessage=e=>H.current.cmd(e.data);bcRef.current=bc}
+    setPm(null);setTab('cam');log('Modo Contingência ativado (BroadcastChannel + simulação)','warn');toast('Modo Contingência ativo','warn');
+  };
+  const simCmd=t=>{const r=simRef.current&&simRef.current();if(r)onCmd({t,src:r.src});else toast('Feed simulado ainda iniciando','warn')};
+  const remoteSnap=()=>{
+    const c=dcRef.current;
+    if(c&&c.open){c.send({t:'snap'});toast('Comando enviado ao celular','ok');return}
+    if(bcRef.current&&mob&&mob.frame){bcRef.current.postMessage({t:'snap'});toast('Comando enviado ao celular (contingência)','ok');return}
+    const s=grab(mvRef.current,'Câmera Móvel (celular)',ir);
+    if(s){addEv(s,'Câmera Móvel (celular)',false);log('Foto remota capturada da transmissão','ai',s);toast('Foto remota salva em Evidências','ok');return}
+    const r=simRef.current&&simRef.current();
+    if(r){addEv(r.src,r.label,false);log('Foto remota capturada (simulação)','ai',r.src);toast('Foto remota salva em Evidências','ok')}else toast('Nenhuma imagem disponível ainda','warn');
+  };
+  const mobAlert=()=>{if(!mob){setPm('choose');setTab('cam')}else if(mob.stream||mob.frame)onCmd({t:'alert',src:mob.frame});else simCmd('alert')};
+  const camLabel='Câmera Real'+(lmode==='demo'?' (demo)':'')+' · '+(facing==='user'?'Frontal':'Traseira');
+  const snap=al=>{const r=capRef.current&&capRef.current();if(!r){toast('Câmera ainda iniciando. Tente novamente em instantes','warn');return null}setFlash(n=>n+1);const d=new Date();setEvid(e=>[{id:Math.random(),src:r.src,cam:r.label,d:d.toLocaleDateString('pt-BR'),t:d.toLocaleTimeString('pt-BR'),al},...e]);return r};
+  const takePhoto=()=>{const r=snap(false);if(!r)return;log('Evidência fotográfica capturada — '+r.label,'ai',r.src);toast('Evidência salva em "Evidências Capturadas"','ok')};
+  const alertLive=()=>{
+    if(!live){toast('Ative a câmera real primeiro (aba Câmeras)','warn');setTab('cam');return}
+    const go=()=>{const r=snap(true);if(!r)return;setAlarm(true);setCount(null);log('ALERTA CRÍTICO: intrusão detectada na '+r.label+'. Foto anexada','crit',r.src);toast('ALERTA CRÍTICO: foto enviada à vizinhança','crit');later(()=>{activate('Alerta com foto da câmera real');setNbPhoto({src:r.src,cam:r.label,t:now()})},900)};
+    if(tab!=='cam'){setTab('cam');later(go,1400)}else go();
+  };
+  const sos=()=>{
+    hlog('SOS silencioso acionado: central notificada, sem sirene');
+    toast('Pedido de socorro enviado em silêncio','crit');
+    activate('Maria acionou o SOS silencioso');
+  };
+  const reset=()=>{
+    T.current.forEach(clearTimeout);T.current=[];R.current.comm=false;
+    setMode('total');setCo(false);setCount(null);setAlarm(false);setComm(false);setNb(NB0);setChat([]);setTab('ctrl');setEv(SEED);setHid([]);setDet({});setIgn(1);setMsg('');setToasts([]);setCams(CAMS0);setAdd(null);setPair(null);setEvid([]);setNbPhoto(null);setZoom(null);
+    toast('Sistema resetado ao estado normal','ok');
+  };
+  const send=()=>{if(!msg.trim())return;say('Você',msg.trim(),true);setMsg('')};
+
+  useEffect(()=>{const f=e=>e.key==='Escape'&&setFocus(null);window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f)},[]);
+  useEffect(()=>{
+    if(count===null)return;
+    if(count<=0){setCount(null);trigger();return}
+    const id=setTimeout(()=>setCount(c=>c===null?null:c-1),1000);
+    return()=>clearTimeout(id);
+  },[count]);
+
+  const emerg=alarm||comm,tg=cams.some(c=>c.id===tgt)?tgt:(cams[0]&&cams[0].id);
+  const shown=alarm?'ALARME DISPARADO':count!==null?'Contagem de desarme':LBL[mode];
+  const pill=alarm?'bg-red-500/20 text-red-300 border-red-500 animate-pulse':count!==null?'bg-amber-500/20 text-amber-300 border-amber-500':mode==='off'?'bg-slate-700/40 text-slate-300 border-slate-600':'bg-emerald-500/15 text-emerald-300 border-emerald-500/60';
+  const TC={ok:'border-emerald-500 bg-emerald-950',warn:'border-amber-500 bg-amber-950',crit:'border-red-500 bg-red-950',net:'border-violet-500 bg-violet-950'};
+
+  const modeBtn=(m,ic,l)=>html`<button key=${m} onClick=${()=>setArm(m)} className=${'flex flex-col items-center gap-1 py-3 rounded-2xl border text-xs font-semibold transition '+(mode===m&&!alarm?(m==='off'?'bg-slate-600/40 border-slate-400 text-white':'bg-emerald-500/20 border-emerald-400 text-emerald-200'):'bg-slate-800/60 border-slate-700 text-slate-300 hover:border-slate-500')}><${Icon} n=${ic} s=${22}/>${l}</button>`;
+
+  return html`<div className=${'min-h-screen p-4 md:p-8 transition-colors '+(emerg?'bg-red-950/30':'')}>
+    ${flash>0&&html`<div key=${flash} className="fixed inset-0 z-[60] bg-white pointer-events-none flash"/>`}
+    ${zoom&&html`<div className="fixed inset-0 z-[55] bg-black/90 grid place-items-center p-4" onClick=${()=>setZoom(null)}><div className="max-w-3xl"><img src=${zoom.src} className="max-h-[78vh] rounded-xl mx-auto"/><div className="text-xs text-slate-300 mt-2 text-center">${zoom.cam} · ${zoom.d} ${zoom.t}${zoom.al?' · ALERTA':''}</div></div></div>`}
+    ${nbPhoto&&html`<div className="fixed inset-0 z-[55] bg-black/85 overflow-y-auto"><div className="min-h-full grid place-items-center p-4"><div className="w-full max-w-3xl grid md:grid-cols-[250px_1fr] gap-6 items-center">
+      <div className="mx-auto w-[250px] rounded-[2rem] border-4 border-slate-600 bg-[#0b1530] p-3 space-y-2"><div className="text-[10px] text-slate-500 text-center">Celular do vizinho João · agora</div><div className="rounded-2xl bg-slate-800 border border-red-500/70 p-2.5 space-y-2 ring"><div className="flex items-center gap-2 text-red-300 text-xs font-bold"><${Icon} n="bell" s=${14}/>SentinelMesh · Alerta na rua</div><img src=${nbPhoto.src} className="rounded-lg w-full"/><div className="text-[11px] text-slate-200">Possível invasão na casa nº 12 (a 60 m de você). Imagem capturada às ${nbPhoto.t}.</div><div className="grid grid-cols-2 gap-1.5 text-[11px] text-center"><div className="py-1.5 rounded-lg bg-violet-500/40">Ver câmera externa</div><div className="py-1.5 rounded-lg bg-red-600">Ligar 190</div></div></div></div>
+      <div className="space-y-3"><h3 className="text-xl font-bold">Vizinhos recebem a foto da ocorrência</h3><p className="text-sm text-slate-300">Alerta silencioso com a imagem real da câmera (${nbPhoto.cam}), enviado a vizinhos verificados em até 200 m. A câmera externa é liberada temporariamente.</p>${nb.map(n=>html`<div key=${n.id} className="flex justify-between text-xs rounded-lg bg-slate-800/60 border border-slate-700 px-3 py-2"><span>${n.name} · ${n.d}</span><span className=${NBST[n.st][1]}>${NBST[n.st][0]}</span></div>`)}<button onClick=${()=>setNbPhoto(null)} className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-900 font-bold text-sm">Entendi, voltar ao app</button></div>
+    </div></div></div>`}
+    ${pm&&html`<div className="fixed inset-0 z-[46] bg-black/80 overflow-y-auto"><div className="min-h-full grid place-items-center p-4"><div className="w-full max-w-md rounded-3xl border border-violet-500/60 bg-[#0d1731] p-5 space-y-4">
+      ${pm==='choose'?html`<div className="space-y-3"><h3 className="font-bold text-lg">Conectar celular como câmera</h3><p className="text-xs text-slate-400">Escolha o papel deste dispositivo (P2P via PeerJS, sem backend).</p>
+        <button onClick=${startCentral} className="w-full text-left rounded-2xl border border-emerald-500/60 p-3 hover:bg-emerald-500/10"><div className="font-semibold">🖥️ Modo 1: Central de Monitoramento (Notebook)</div><div className="text-xs text-slate-400">Gera código de pareamento e QR Code para o celular.</div></button>
+        <button onClick=${()=>{setPm(null);goCam()}} className="w-full text-left rounded-2xl border border-cyan-500/60 p-3 hover:bg-cyan-500/10"><div className="font-semibold">📱 Modo 2: Dispositivo Câmera (Celular)</div><div className="text-xs text-slate-400">Digite o código (ou abra o link do QR) e transmita.</div></button>
+        <button onClick=${startCont} className="w-full rounded-xl border border-amber-500/60 text-amber-200 text-sm py-2">⚡ Modo Contingência (sem rede P2P)</button>
+        <button onClick=${()=>setPm(null)} className="w-full text-xs text-slate-400 underline">Fechar</button></div>`:html`<div className="space-y-3 text-center"><h3 className="font-bold text-lg">Central de Monitoramento</h3>
+        <div className=${'inline-block px-3 py-1 rounded-full border text-sm '+(mob.status==='ok'?'border-emerald-400 text-emerald-300':mob.status==='fail'?'border-red-400 text-red-300':'border-amber-400 text-amber-300 animate-pulse')}>${STAT[mob.status]}</div>
+        <div className="text-4xl font-bold tracking-widest text-emerald-300">${mob.code}</div>
+        <div><${QR} text=${base+'#cam-'+mob.code}/></div>
+        <div className="text-[11px] text-slate-400 break-all">${base+'#cam-'+mob.code}</div>
+        <input value=${base} onChange=${e=>setBase(e.target.value)} className="w-full bg-slate-800 border border-slate-600 rounded-lg px-2 py-1.5 text-[11px]" title="URL base do app (altere se hospedar em outro endereço)"/>
+        <p className="text-xs text-slate-400">No celular, escaneie o QR (ou abra o link) e toque em "Conectar e transmitir". Ou use Modo 2 e digite o código.</p>
+        ${mob.msg&&html`<div className="text-xs text-amber-200 border border-amber-500/50 rounded-lg p-2">${mob.msg}</div>`}
+        <div className="grid grid-cols-2 gap-2"><button onClick=${startCont} className=${'py-2.5 rounded-xl border text-sm '+(mob.status==='fail'?'bg-amber-500/25 border-amber-400 text-amber-100 font-bold':'border-amber-500/50 text-amber-200')}>⚡ Modo Contingência</button><button onClick=${()=>setPm(null)} className="py-2.5 rounded-xl border border-slate-600 text-sm">Fechar</button></div></div>`}
+    </div></div></div>`}
+    ${add&&html`<div className="fixed inset-0 z-[45] bg-black/80 overflow-y-auto"><div className="min-h-full grid place-items-center p-4"><div className="w-full max-w-md rounded-3xl border border-slate-600 bg-[#0d1731] p-5">
+      ${pair!==null?html`<div className="py-10 text-center space-y-4"><div className="mx-auto w-14 h-14 rounded-full border-4 border-emerald-400 border-t-transparent animate-spin"/><div className="font-semibold">${PSTEP(add)[pair]}</div><div className="h-1.5 rounded bg-slate-700 overflow-hidden"><div className="h-full bg-emerald-400 transition-all duration-500" style=${{width:((pair+1)*33.4)+'%'}}/></div><div className="text-xs text-slate-400">Pareando ${add.name}</div></div>`:html`<div className="space-y-4">
+        <div><h3 className="font-bold text-lg">Parear nova câmera</h3><p className="text-xs text-slate-400">Compatível com qualquer câmera IoT genérica.</p></div>
+        <${Cam} cam=${{...add,name:add.name||'Prévia',off:false}} ir=${ir}/>
+        <div className="space-y-1.5"><label className="text-xs text-slate-400">Nome / Ambiente</label><input value=${add.name} onChange=${e=>setAdd({...add,name:e.target.value})} placeholder="Ex.: Garagem" className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm outline-none"/><div className="flex flex-wrap gap-1.5">${Object.keys(QS).map(n=>html`<button key=${n} onClick=${()=>setAdd({...add,name:n,scene:QS[n]})} className="px-2.5 py-1 rounded-full border border-slate-600 text-[11px] text-slate-300 hover:border-emerald-400">${n}</button>`)}</div></div>
+        <div className="space-y-1.5"><label className="text-xs text-slate-400">Protocolo de Conexão</label><${Seg} v=${add.proto} o=${PROTOS} on=${v=>setAdd({...add,proto:v})} cols="grid-cols-3"/></div>
+        <div className="space-y-1.5"><label className="text-xs text-slate-400">Cenário Visual Simulado</label><${Seg} v=${add.scene} o=${SCN} on=${v=>setAdd({...add,scene:v})} cols="grid-cols-4"/></div>
+        <div className="space-y-1.5"><label className="text-xs text-slate-400">Nível de Sensibilidade da IA</label><${Seg} v=${add.ai} o=${[['pets','Ignorar Pets'],['human','Apenas Humanos'],['total','Monitoramento Total']]} on=${v=>setAdd({...add,ai:v})} cols="grid-cols-3"/></div>
+        <div className="flex gap-2"><button onClick=${()=>setAdd(null)} className="flex-1 py-2.5 rounded-xl border border-slate-600 text-sm">Cancelar</button><button onClick=${confirmAdd} className="flex-[2] py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-sm">Parear e adicionar</button></div>
+      </div>`}
+    </div></div></div>`}
+    ${focus&&html`<div className="fixed inset-0 z-40 bg-black/85 grid place-items-center p-4" onClick=${()=>setFocus(null)}>
+      <div className="w-full max-w-4xl space-y-3" onClick=${e=>e.stopPropagation()}>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex gap-2">${cams.map(c=>html`<button key=${c.id} onClick=${()=>setFocus(c.id)} className=${'px-3 py-1.5 rounded-lg border '+(focus===c.id?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>${c.name}</button>`)}</div>
+          <div className="flex gap-2"><span className="flex rounded-lg overflow-hidden border border-slate-600">${[[false,'Modo Dia (Colorido)'],[true,'Visão Noturna (IR)']].map(([v,l])=>html`<button key=${l} onClick=${()=>setIr(v)} className=${'px-3 py-1.5 '+(ir===v?'bg-emerald-500/25 text-emerald-200':'text-slate-300')}>${l}</button>`)}</span><button onClick=${()=>setFocus(null)} className="px-3 py-1.5 rounded-lg border border-slate-600 text-slate-300">Fechar (Esc)</button></div>
+        </div>
+        <${Cam} cam=${cams.find(c=>c.id===focus)} det=${det[focus]} ir=${ir} big=${true}/>
+        <div className="text-xs text-slate-400">Modo foco · ${det[focus]==='human'?'IA: intrusão detectada, alerta crítico ativo':det[focus]==='pet'?'IA: pet detectado, evento ignorado':'IA monitorando, sem ocorrências'}</div>
+      </div></div>`}
+    <div className="fixed right-3 z-[58] space-y-2 pointer-events-none" style=${{top:'calc(env(safe-area-inset-top,0px) + 12px)'}}>
+      ${toasts.map(t=>html`<div key=${t.id} className=${'max-w-xs text-sm px-4 py-2.5 rounded-xl border shadow-xl '+TC[t.k]}>${t.x}</div>`)}
+    </div>
+    <div className="max-w-6xl mx-auto mb-5 flex items-center gap-3">
+      <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/50 grid place-items-center text-emerald-300"><${Icon} n="check" s=${22}/></div>
+      <div><h1 className="text-xl font-bold leading-tight">SentinelMesh</h1><p className="text-xs text-slate-400">Segurança residencial com Rede de Vizinhança Solidária e IA Anti-Falso Alarme · Demo TCC</p></div>
+    </div>
+    <div className="max-w-6xl mx-auto grid lg:grid-cols-[400px_1fr] gap-8 items-start">
+
+    <div className=${'relative w-full max-w-[400px] mx-auto h-[780px] max-h-[92vh] rounded-[2.2rem] border-4 bg-[#0b1530] flex flex-col overflow-hidden '+(emerg?'border-red-500 ring':'border-slate-700')}>
+      <div className="px-4 pt-4 pb-3 border-b border-slate-800 bg-[#0a1228]">
+        <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span className="font-semibold text-slate-200">Casa da Maria</span>
+          <span className="flex items-center gap-3"><span className="flex items-center gap-1"><${Icon} n="batt" s=${15}/>87%</span><span className="flex items-center gap-1"><${Icon} n="wifi" s=${15}/>Wi-Fi · 4G backup</span></span>
+        </div>
+        <div className=${'inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm font-semibold '+pill}><span className="w-2 h-2 rounded-full bg-current"/>${shown}</div>
+      </div>
+      ${emerg&&html`<div className="bg-red-600 text-white text-xs font-bold px-4 py-2 flex items-center gap-2 animate-pulse"><${Icon} n="bell" s=${15}/>MODO EMERGÊNCIA${comm?' · Rede Solidária ativa':''}</div>`}
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      ${tab==='ctrl'&&html`<div className="space-y-4">
+        <div className="grid grid-cols-3 gap-2">
+          ${modeBtn('off','unlock','Desarmar')}${modeBtn('total','check','Total')}${modeBtn('night','moon','Noturno')}
+        </div>
+        ${alarm&&html`<div className="rounded-2xl border border-red-500 bg-red-500/15 p-4 text-center space-y-2 animate-pulse"><div className="font-bold text-red-300">Intrusão confirmada</div><button onClick=${()=>setArm('off')} className="w-full py-2 rounded-xl bg-red-600 font-semibold text-sm">Desarmar e silenciar sirene</button></div>`}
+        <button onClick=${sos} className="w-full py-4 rounded-2xl bg-red-600/90 hover:bg-red-600 border border-red-400 font-bold flex items-center justify-center gap-2"><${Icon} n="alert" s=${22}/>SOS · Pânico Silencioso</button>
+        <div className="rounded-2xl bg-slate-800/50 border border-slate-700 p-3 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-300 grid place-items-center"><${Icon} n="act" s=${20}/></div>
+          <div className="text-sm"><div className="font-semibold">IA Anti-Falso Alarme</div><div className="text-xs text-slate-400">${ign} falso(s) alarme(s) evitado(s) hoje · 0 disparos indevidos</div></div>
+        </div>
+        <div className="text-center"><button onClick=${coercion} className="text-[11px] text-slate-600 hover:text-slate-400 underline underline-offset-2">desarmar (coação)</button></div>
+      </div>`}
+
+      ${tab==='cam'&&html`<div className="space-y-3">
+        <div className="flex items-center justify-between text-[11px] text-slate-400"><span className="flex items-center gap-2"><button onClick=${()=>setAdd({name:'',scene:'garagem',proto:'Wi-Fi P2P',ai:'pets'})} className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400 text-emerald-200 font-semibold">+ Nova Câmera</button><span className="hidden sm:inline">toque para ampliar</span></span><span className="flex rounded-lg overflow-hidden border border-slate-700">${[[false,'Dia'],[true,'IR']].map(([v,l])=>html`<button key=${l} onClick=${()=>setIr(v)} className=${'px-2.5 py-1 '+(ir===v?'bg-emerald-500/25 text-emerald-200':'')}>${l}</button>`)}</span></div>
+        ${!live?html`<button onClick=${()=>{setLive(true);setLmode('init')}} className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500/25 to-emerald-500/25 border border-cyan-400 text-cyan-100 font-bold text-sm">📷 Usar Câmera Real (Celular/Webcam)</button>`:html`<div className="space-y-2 rounded-2xl border border-cyan-500/40 p-2 bg-cyan-500/5">
+          <${LiveCam} capRef=${capRef} facing=${facing} ir=${lir} label=${camLabel} onStatus=${setLmode}/>
+          <div className="grid grid-cols-[1fr_auto_auto] gap-2 items-center"><${Seg} v=${facing} o=${[['user','Frontal'],['environment','Traseira']]} on=${setFacing} cols="grid-cols-2"/><button onClick=${()=>setLir(!lir)} className=${'px-2.5 py-1.5 rounded-lg border text-[11px] '+(lir?'bg-emerald-500/20 border-emerald-400 text-emerald-200':'border-slate-600 text-slate-300')}>Visão Noturna</button><button onClick=${()=>setLive(false)} className="px-2.5 py-1.5 rounded-lg border border-slate-600 text-[11px] text-slate-300">Encerrar</button></div>
+          <div className="grid grid-cols-2 gap-2"><button onClick=${takePhoto} className="py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Capturar Evidência</button><button onClick=${alertLive} className="py-2.5 rounded-xl bg-red-600 font-bold text-xs">🚨 Disparar Alerta com Esta Imagem</button></div></div>`}
+        ${!mob?html`<button onClick=${()=>setPm('choose')} className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-500/25 to-indigo-500/25 border border-violet-400 text-violet-100 font-bold text-sm">📱 Conectar Celular como Câmera</button>`:html`<div className="space-y-2 rounded-2xl border border-violet-500/40 p-2 bg-violet-500/5">
+          <${MobileCam} mob=${mob} ir=${ir} vref=${mvRef} simRef=${simRef}/>
+          <div className="flex justify-between items-center text-[11px] text-slate-300"><span className=${mob.status==='ok'?'text-emerald-300':mob.status==='fail'?'text-red-300':'text-amber-300'}>${STAT[mob.status]}${mob.rtt!=null?' · '+mob.rtt+' ms':''}</span><span className="flex gap-3"><button onClick=${()=>setPm('pair')} className="underline">Pareamento / QR</button><button onClick=${stopMob} className="text-red-400">Encerrar</button></span></div>
+          <button onClick=${remoteSnap} className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-900 font-bold text-xs">📸 Tirar Foto Remota</button>
+          ${mob.mode==='cont'&&!mob.stream&&!mob.frame&&html`<div className="grid grid-cols-2 gap-2"><button onClick=${()=>simCmd('photo')} className="py-2 rounded-xl border border-amber-500/60 text-amber-200 text-[11px]">📱 Simular: celular envia foto</button><button onClick=${()=>simCmd('alert')} className="py-2 rounded-xl border border-red-500/60 text-red-300 text-[11px]">📱 Simular: 🚨 alerta do celular</button></div>`}</div>`}
+        ${cams.map(c=>html`<div key=${c.id}><${Cam} cam=${c} det=${det[c.id]} ir=${ir} onClick=${()=>setFocus(c.id)} extra=${c.id==='portao'&&comm&&html`<div className="absolute bottom-1.5 right-2 text-[9px] bg-violet-500/40 text-violet-100 border border-violet-300 rounded px-1.5 py-0.5">Acesso comunitário liberado</div>`}/><div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1"><span>${c.proto} · IA: ${AIL[c.ai]}</span><span className="flex gap-3"><button onClick=${()=>toggleCam(c)} className="text-amber-300">${c.off?'Ativar':'Desativar'}</button><button onClick=${()=>removeCam(c)} className="text-red-400">Remover</button></span></div></div>`)}
+        ${cams.length===0&&html`<div className="text-center text-xs text-slate-500 py-8">Nenhuma câmera cadastrada.</div>`}
+      </div>`}
+
+      ${tab==='rede'&&html`<div className="space-y-3">
+        <svg viewBox="0 0 200 200" className="w-full max-w-[230px] mx-auto">
+          <circle cx="100" cy="100" r="95" fill="rgba(99,102,241,.06)" stroke="#334155"/><circle cx="100" cy="100" r="48" fill="none" stroke="#334155" strokeDasharray="3 3"/>
+          <text x="100" y="56" fontSize="7" fill="#64748b" textAnchor="middle">100 m</text><text x="100" y="12" fontSize="7" fill="#64748b" textAnchor="middle">200 m</text>
+          ${comm&&html`<circle cx="100" cy="100" r="40" fill="none" stroke="#ef4444" strokeWidth="2" className="animate-ping" style=${{transformOrigin:'100px 100px'}}/>`}
+          ${nb.map(n=>html`<g key=${n.id}><circle cx=${n.x} cy=${n.y} r="7" fill=${NBST[n.st][2]}/><text x=${n.x} y=${n.y+17} fontSize="7" fill="#cbd5e1" textAnchor="middle">${n.name.split(' (')[0]}</text></g>`)}
+          <circle cx="100" cy="100" r="9" fill=${comm?'#ef4444':'#10b981'}/>
+        </svg>
+        ${!comm&&html`<button onClick=${()=>activate('Maria solicitou ajuda da rua')} className="w-full py-3 rounded-2xl bg-indigo-500/20 border border-indigo-400 text-indigo-200 font-semibold text-sm flex items-center justify-center gap-2"><${Icon} n="users" s=${18}/>Solicitar ajuda da rua</button>`}
+        <div className="space-y-2">${nb.map(n=>html`<div key=${n.id} className="flex items-center justify-between rounded-xl bg-slate-800/50 border border-slate-700 px-3 py-2 text-sm"><div><div className="font-medium">${n.name}</div><div className="text-[11px] text-slate-500">${n.d} · verificado</div></div><span className=${'text-xs text-right '+NBST[n.st][1]}>${NBST[n.st][0]}</span></div>`)}</div>
+        ${comm&&html`<div className="rounded-xl border border-slate-700 bg-slate-900/60 p-2 space-y-1.5">
+          <div className="max-h-36 overflow-y-auto space-y-1.5">${chat.map(c=>html`<div key=${c.id} className=${'text-xs rounded-lg px-2.5 py-1.5 '+(c.me?'bg-indigo-500/30 ml-8':'bg-slate-800 mr-8')}><b className="text-slate-300">${c.from}:</b> ${c.text}</div>`)}</div>
+          <div className="flex gap-2"><input value=${msg} onChange=${e=>setMsg(e.target.value)} onKeyDown=${e=>e.key==='Enter'&&send()} placeholder="Mensagem rápida de apoio" className="flex-1 bg-slate-800 rounded-lg px-3 py-1.5 text-xs outline-none border border-slate-700"/><button onClick=${send} className="px-3 rounded-lg bg-indigo-500"><${Icon} n="send" s=${14}/></button></div>
+          <button onClick=${()=>{R.current.comm=false;setComm(false);setNb(NB0);setChat([]);log('Emergência comunitária encerrada por Maria','ok')}} className="w-full text-[11px] text-slate-400 underline">Encerrar emergência</button>
+        </div>`}
+      </div>`}
+
+      ${tab==='ev'&&html`<div className="space-y-2">
+        <div className="rounded-2xl border border-slate-700 bg-slate-900/50 p-2.5 space-y-2"><div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5"><${Icon} n="cam" s=${13}/>Evidências Capturadas (${evid.length})</div>${evid.length===0?html`<div className="text-[11px] text-slate-500">Nenhuma foto ainda. Use a câmera real na aba Câmeras.</div>`:html`<div className="grid grid-cols-2 gap-2">${evid.map(x=>html`<button key=${x.id} onClick=${()=>setZoom(x)} className="text-left"><img src=${x.src} className=${'rounded-lg w-full border '+(x.al?'border-red-500':'border-slate-700')}/><div className="text-[10px] text-slate-400 mt-0.5 leading-tight">${x.cam}<br/>${x.d} ${x.t}${x.al?' · ALERTA':''}</div></button>`)}</div>`}</div>
+        <div className="text-xs text-slate-400 flex items-center gap-1"><${Icon} n="clock" s=${13}/>Linha do tempo em tempo real</div>
+        ${ev.map(e=>html`<div key=${e.id} className="flex gap-3 text-sm rounded-xl bg-slate-800/40 border border-slate-800 px-3 py-2"><span className=${'mt-1.5 w-2 h-2 rounded-full shrink-0 '+K[e.k]}/><div><div className="text-[11px] text-slate-500 tabular-nums">${e.t}</div><div className="text-slate-200 text-[13px]">${e.x}</div>${e.img&&html`<img src=${e.img} className="mt-1.5 rounded-lg w-28 border border-slate-600"/>`}</div></div>`)}
+      </div>`}
+      </div>
+
+      <div className="grid grid-cols-4 border-t border-slate-800 bg-[#0a1228]">
+        ${[['ctrl','shield','Controle'],['cam','cam','Câmeras'],['rede','users','Rede'],['ev','clock','Eventos']].map(([k,ic,l])=>html`<button key=${k} onClick=${()=>setTab(k)} className=${'py-2.5 flex flex-col items-center gap-0.5 text-[10px] '+(tab===k?'text-emerald-300':'text-slate-500')}><${Icon} n=${ic} s=${19}/>${l}</button>`)}
+      </div>
+
+      ${count!==null&&html`<div className="absolute inset-x-2 bottom-16 z-20 rounded-2xl border border-red-500 bg-[#1a0a0d]/95 shadow-2xl flex flex-col items-center gap-2 p-4 text-center">
+        <div className="text-amber-300"><${Icon} n="door" s=${24}/></div>
+        <div className="font-bold text-lg">Porta da Sala violada</div>
+        <div className="text-5xl font-bold tabular-nums text-red-400 animate-pulse">${count}</div>
+        <p className="text-sm text-slate-300">Desarme em até ${count} s ou a sirene será disparada.</p>
+        <button onClick=${()=>setArm('off')} className="w-full py-3 rounded-2xl bg-emerald-500 text-slate-900 font-bold">Desarmar com PIN</button>
+        <button onClick=${coercion} className="text-[11px] text-slate-600 underline">desarmar (coação)</button>
+      </div>`}
+    </div>
+
+    <div className="rounded-3xl border border-slate-700 bg-[#0d1731] p-5 space-y-4">
+      <div><h2 className="font-bold text-lg flex items-center gap-2">Simulador de Sensores IoT <span className="text-xs font-semibold text-amber-300 border border-amber-400/50 rounded px-1.5 py-0.5">Demo TCC</span></h2><p className="text-xs text-slate-400 mt-1">Fluxo sugerido: 1 → 2 → 3 → 4. Cada botão dispara eventos reais no app ao lado.</p></div>
+      ${[
+        [pet,'act','1 · Simular Movimento de Pet no Quintal','IA classifica como cão/gato (98%), registra na timeline e não dispara a sirene.','border-emerald-500/50 hover:bg-emerald-500/10 text-emerald-300'],
+        [breakIn,'door','2 · Simular Arrombamento Porta da Sala','Se armado: contagem de 15 s. Sem desarme, sirene e alerta crítico.','border-amber-500/50 hover:bg-amber-500/10 text-amber-300'],
+        [gate,'alert','2b · Simular Alerta no Portão Principal','IA detecta humano não identificado (96%) na câmera do portão.','border-red-500/50 hover:bg-red-500/10 text-red-300'],
+        [()=>activate('Rede acionada manualmente (demo)'),'users','3 · Ativar Rede Vizinhança Solidária','Alerta silencioso em 200 m, câmera externa liberada e resposta de vizinhos.','border-violet-500/50 hover:bg-violet-500/10 text-violet-300'],
+        [alertLive,'cam','3b · Simular Intrusão na Câmera Real','Tira foto automática, dispara ALERTA CRÍTICO e envia a imagem à Rede de Vizinhança.','border-cyan-500/50 hover:bg-cyan-500/10 text-cyan-300'],
+        [mobAlert,'alert','3c · Simular Alerta Remoto do Celular','Celular envia alerta: Central tira print do vídeo, dispara sirene e avisa a vizinhança.','border-violet-500/50 hover:bg-violet-500/10 text-violet-300'],
+        [reset,'reset','4 · Resetar Sistema','Volta tudo ao estado normal (Armado Total, sem alertas).','border-slate-500/60 hover:bg-slate-500/10 text-slate-300']
+      ].map(([f,ic,t,d,c])=>html`<button key=${t} onClick=${f} className=${'w-full text-left rounded-2xl border p-4 flex gap-3 items-start transition '+c}><${Icon} n=${ic} s=${22} c="shrink-0 mt-0.5"/><div><div className="font-semibold text-slate-100 text-sm">${t}</div><div className="text-xs text-slate-400 mt-0.5">${d}</div></div></button>`)}
+      <div className="rounded-2xl border border-cyan-500/40 p-4 space-y-2"><div className="font-semibold text-sm text-cyan-300">Simular detecção em qualquer câmera (escalabilidade)</div><div className="flex flex-wrap gap-2"><select value=${tg} onChange=${e=>setTgt(e.target.value)} className="bg-slate-800 border border-slate-600 rounded-lg px-2 py-1.5 text-xs flex-1 min-w-[140px]">${cams.map(c=>html`<option key=${c.id} value=${c.id}>${c.name}${c.off?' (desativada)':''}</option>`)}</select><button onClick=${()=>detect(tg,'pet')} className="px-3 py-1.5 rounded-lg border border-emerald-500/50 text-emerald-300 text-xs">Pet</button><button onClick=${()=>detect(tg,'human')} className="px-3 py-1.5 rounded-lg border border-red-500/50 text-red-300 text-xs">Humano</button></div></div>
+      <div className="grid sm:grid-cols-2 gap-3 text-xs">
+        <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-3 space-y-1">
+          <div className="text-slate-400 font-semibold mb-1">Estado real do sistema</div>
+          <div>Modo: <b className=${co?'text-red-300':'text-slate-100'}>${co?'DESARMADO NA TELA · coação ativa':LBL[mode]}</b></div>
+          <div>Contagem: <b>${count===null?'—':count+' s'}</b></div>
+          <div>Sirene: <b className=${alarm?'text-red-400':'text-emerald-300'}>${alarm?'DISPARADA':'silenciosa'}</b></div>
+          <div>Rede comunitária: <b className=${comm?'text-violet-300':'text-slate-100'}>${comm?'ATIVA':'standby'}</b></div>
+        </div>
+        <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-3">
+          <div className="text-slate-400 font-semibold mb-1">Canal oculto (central de monitoramento)</div>
+          ${hid.length===0?html`<div className="text-slate-500">Nenhum alerta oculto. Teste o SOS ou “desarmar (coação)” no app.</div>`:hid.map(h=>html`<div key=${h.id} className="text-red-300 mb-1"><span className="tabular-nums text-slate-500">${h.t}</span> ${h.x}</div>`)}
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>`;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Root));
+</script>
+</body>
+</html>
